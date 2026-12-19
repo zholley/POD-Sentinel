@@ -1,5 +1,9 @@
 # POD Sentinel 1.0.0 distribution
 
+## Publishing a new version
+
+Update the version in app.py, web/app.js, packaging/macos.py, packaging/windows.iss, and the documentation. Merge the tested changes to main. Push a matching version tag such as `v1.0.1` only when ready to publish. The Native checks workflow builds all three installers and publishes a GitHub release with stable download names and SHA-256 checksums after all jobs pass. Ordinary branch pushes and pull requests do not publish releases.
+
 ## Windows 10 and 11 x64
 Close any running copy with Ctrl+C in its console. Run POD-Sentinel-1.0.0-Windows-x64-Setup.exe. Launch POD Sentinel from Start. The desktop shortcut is optional. Python and the required libraries are bundled. Windows may display an unknown publisher warning because this build is unsigned. Verify the file and source before installing.
 

@@ -4,12 +4,19 @@
 
 POD Sentinel monitors Printify orders and shows which ones need attention. Open the dashboard to see urgent orders, check why an order was flagged, and follow its tracking link. The app runs on your computer and uses the Printify API with read-only access.
 
-## Getting started
+## Download POD Sentinel
 
-| Platform | How to get started |
-| --- | --- |
-| Windows 10 or 11, x64 | If you received the installer, run `POD-Sentinel-1.0.0-Windows-x64-Setup.exe` and open **POD Sentinel** from Start. Python is included. This build is unsigned. |
-| macOS, Apple Silicon or Intel | Native installers still need to be built and tested. See the [Mac build instructions](DISTRIBUTION.md). The build kit contains source code. |
+[Latest release and checksums](https://github.com/zholley/POD-Sentinel/releases/latest) · [Report an issue](https://github.com/zholley/POD-Sentinel/issues) · [Contribute](CONTRIBUTING.md)
+
+| Platform | Installer | How to start |
+| --- | --- | --- |
+| Windows 10 or 11, x64 | [Windows setup](https://github.com/zholley/POD-Sentinel/releases/latest/download/POD-Sentinel-Windows-x64-Setup.exe) | Open POD Sentinel from Start. |
+| Mac with Apple Silicon (M-series) | [Apple Silicon package](https://github.com/zholley/POD-Sentinel/releases/latest/download/POD-Sentinel-macOS-arm64.pkg) | Open Applications → POD Sentinel → POD Sentinel.command. |
+| Mac with Intel processor | [Intel package](https://github.com/zholley/POD-Sentinel/releases/latest/download/POD-Sentinel-macOS-x86_64.pkg) | Open Applications → POD Sentinel → POD Sentinel.command. |
+
+Python is included. The installers are unsigned. Mac packages are also unnotarized and still need testing on physical Macs. Your operating system may block installation. See [installation details](DISTRIBUTION.md).
+
+## Getting started
 
 If you downloaded this repository, see [Running from source](#running-from-source).
 
@@ -76,6 +83,12 @@ python launch.py --self-test
 ```
 
 The [Native checks workflow](.github/workflows/native.yml) targets Windows x64, Apple Silicon, and Intel Macs. See [Distribution instructions](DISTRIBUTION.md) for packaging, testing, and signing limitations.
+
+## Contributing and license
+
+Have an improvement in mind? [Read the contribution guide](CONTRIBUTING.md) to report bugs, suggest features, or submit a pull request.
+
+Copyright © 2026 Zack Holley. POD Sentinel is available under the [MIT License](LICENSE).
 
 ---
 
