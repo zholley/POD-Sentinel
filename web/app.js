@@ -100,7 +100,7 @@ function render(){
   [6,8,9].map(navButton).join('')
  if(!page)return dashboard()
  if(page===8)return settings()
- if(page===9){view.innerHTML=panel('POD Sentinel · 1.0.2','Order Monitor for Printify<br>Find problems before your customers do.<p>POD Sentinel is an independent application and is not affiliated with, endorsed by, or sponsored by Printify.</p>POD Sentinel uses the Printify API with read-only access.');return}
+ if(page===9){view.innerHTML=panel('POD Sentinel · 1.0.3','Order Monitor for Printify<br>Find problems before your customers do.<p>POD Sentinel is an independent application and is not affiliated with, endorsed by, or sponsored by Printify.</p>POD Sentinel uses the Printify API with read-only access.');return}
  view.oninput=null
  if(page===6){
   view.innerHTML='<div id="results"></div>'

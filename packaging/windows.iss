@@ -1,13 +1,13 @@
 [Setup]
 AppId=PodSentinel.Desktop
 AppName=POD Sentinel
-AppVersion=1.0.2
+AppVersion=1.0.3
 DefaultDirName={localappdata}\Programs\POD Sentinel
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 DisableProgramGroupPage=yes
 OutputDir=..\dist
-OutputBaseFilename=POD-Sentinel-1.0.2-Windows-x64-Setup
+OutputBaseFilename=POD-Sentinel-1.0.3-Windows-x64-Setup
 SetupIconFile=..\assets\POD-Sentinel.ico
 UninstallDisplayIcon={app}\POD Sentinel.exe
 WizardStyle=modern

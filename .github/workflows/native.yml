@@ -30,6 +30,9 @@ jobs:
       - run: python -m pip install -r requirements.txt "pyinstaller>=6.12,<7"
       - run: python -m unittest -v
       - run: python packaging/build.py
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: '& ".\dist\POD Sentinel\POD Sentinel.exe" --self-test --test-credential'
       - if: runner.os == 'macOS'
         run: python packaging/macos.py
       - if: runner.os == 'Windows'

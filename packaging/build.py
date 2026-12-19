@@ -12,7 +12,9 @@ args = [
     '--add-data', f"{root / 'assets'}:assets",
 ]
 if sys.platform == 'win32':
-    args.extend(['--icon', str(root / 'assets/POD-Sentinel.ico'), '--exclude-module', 'keyring'])
+    # CredRead imports win32timezone dynamically to decode LastWritten.
+    args.extend(['--icon', str(root / 'assets/POD-Sentinel.ico'), '--exclude-module', 'keyring',
+                 '--hidden-import', 'win32timezone'])
 elif sys.platform == 'darwin':
     args.extend(['--hidden-import', 'keyring.backends.macOS',
                  '--copy-metadata', 'keyring', '--exclude-module', 'win32cred',

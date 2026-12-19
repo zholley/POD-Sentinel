@@ -22,7 +22,19 @@ def self_test():
     if 'Account &amp; Help → Connections' not in ui:
         raise RuntimeError('Missing Printify token setup instructions')
     ZoneInfo('America/New_York')
-    native_vault()
+    if '--test-credential' in sys.argv:
+        from uuid import uuid4
+        vault = native_vault('POD Sentinel Test/' + uuid4().hex)
+        if vault.read() is not None:
+            raise RuntimeError('Unexpected test credential collision')
+        try:
+            vault.write('synthetic-' * 180)
+            if vault.read() != 'synthetic-' * 180:
+                raise RuntimeError('Packaged credential round trip failed')
+        finally:
+            vault.delete()
+    else:
+        native_vault()
     uvicorn.Config(app, host='127.0.0.1', port=8765, access_log=False).load()
     print('POD Sentinel runtime check passed')
 
