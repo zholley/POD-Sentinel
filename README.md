@@ -6,13 +6,15 @@ POD Sentinel monitors Printify orders and shows which ones need attention. Open 
 
 ## Download POD Sentinel
 
-[Latest release and checksums](https://github.com/zholley/POD-Sentinel/releases/latest) · [Report an issue](https://github.com/zholley/POD-Sentinel/issues) · [Contribute](CONTRIBUTING.md)
+[Download the latest release and checksums](https://github.com/zholley/POD-Sentinel/releases/latest) · [Report an issue](https://github.com/zholley/POD-Sentinel/issues) · [Contribute](CONTRIBUTING.md)
 
-| Platform | Installer | How to start |
+Open the latest release and choose the file under **Assets** that ends with the suffix for your computer. Each installer includes the version number.
+
+| Platform | Filename ending | How to start |
 | --- | --- | --- |
-| Windows 10 or 11, x64 | [Windows setup](https://github.com/zholley/POD-Sentinel/releases/latest/download/POD-Sentinel-Windows-x64-Setup.exe) | Open POD Sentinel from Start. |
-| Mac with Apple Silicon (M-series) | [Apple Silicon package](https://github.com/zholley/POD-Sentinel/releases/latest/download/POD-Sentinel-macOS-arm64.pkg) | Open Applications → POD Sentinel → POD Sentinel.command. |
-| Mac with Intel processor | [Intel package](https://github.com/zholley/POD-Sentinel/releases/latest/download/POD-Sentinel-macOS-x86_64.pkg) | Open Applications → POD Sentinel → POD Sentinel.command. |
+| Windows 10 or 11, x64 | `Windows-x64-Setup.exe` | Open POD Sentinel from Start. |
+| Mac with Apple Silicon (M-series) | `macOS-arm64.pkg` | Open Applications → POD Sentinel → POD Sentinel.command. |
+| Mac with Intel processor | `macOS-x86_64.pkg` | Open Applications → POD Sentinel → POD Sentinel.command. |
 
 Python is included. The installers are unsigned. Mac packages are also unnotarized and still need testing on physical Macs. Your operating system may block installation. See [installation details](DISTRIBUTION.md).
 

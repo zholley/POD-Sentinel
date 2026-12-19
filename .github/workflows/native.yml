@@ -63,12 +63,13 @@ jobs:
           set -euo pipefail
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version="${GITHUB_REF_NAME#v}"
+          files=()
           for suffix in Windows-x64-Setup.exe macOS-arm64.pkg macOS-x86_64.pkg; do
             test -s "POD-Sentinel-$version-$suffix"
-            mv "POD-Sentinel-$version-$suffix" "POD-Sentinel-$suffix"
+            files+=("POD-Sentinel-$version-$suffix")
           done
-          sha256sum POD-Sentinel-Windows-x64-Setup.exe POD-Sentinel-macOS-{arm64,x86_64}.pkg > SHA256SUMS.txt
+          sha256sum "${files[@]}" > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "POD Sentinel $version" --generate-notes \
             --notes "Unsigned installers. Mac packages are not notarized. See the README for installation instructions." \
-            POD-Sentinel-Windows-x64-Setup.exe POD-Sentinel-macOS-{arm64,x86_64}.pkg SHA256SUMS.txt
+            "${files[@]}" SHA256SUMS.txt
