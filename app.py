@@ -101,7 +101,7 @@ def client(token=''):
         if not token:
             raise Failure('Connect in Settings first.')
     return httpx.Client(base_url='https://api.printify.com/v1/',timeout=25,trust_env=False,
-        headers={'Authorization':'Bearer '+token,'User-Agent':'POD Sentinel/1.0.1'})
+        headers={'Authorization':'Bearer '+token,'User-Agent':'POD Sentinel/1.0.2'})
 
 
 def records(db,cfg,write=False):
