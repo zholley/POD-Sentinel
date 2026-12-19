@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.log
+*.sqlite*
+*.bak
+*.dpapi
+.build-venv/
+build/
+dist/
+*.tmp
+.DS_Store

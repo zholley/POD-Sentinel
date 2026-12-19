@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<defs>
+ <linearGradient id="rim" x2=".4" y2="1"><stop stop-color="#89ffcc"/><stop offset=".46" stop-color="#15ce86"/><stop offset="1" stop-color="#007954"/></linearGradient>
+ <linearGradient id="field" x2=".65" y2="1"><stop stop-color="#105740"/><stop offset=".65" stop-color="#042e26"/><stop offset="1" stop-color="#011e1c"/></linearGradient>
+ <linearGradient id="beam" x2="1" y2=".25"><stop stop-color="#00ee82" stop-opacity=".03"/><stop offset=".65" stop-color="#00ef89" stop-opacity=".58"/><stop offset="1" stop-color="#65ffad"/></linearGradient>
+</defs>
+<path fill="url(#rim)" stroke="#042e24" stroke-width="4" d="M128 4Q181 30 241 37V105Q241 204 128 252Q15 204 15 105V37Q75 30 128 4Z"/>
+<path fill="url(#field)" d="M128 17Q180 41 229 47V105Q229 195 128 239Q27 195 27 105V47Q76 41 128 17Z"/>
+<g fill="none" stroke="#26db90">
+ <circle cx="128" cy="122" r="76" stroke-width="6"/>
+ <circle cx="128" cy="122" r="43" stroke-width="4" opacity=".65"/>
+ <path d="M52 122H204M128 46V198" stroke-width="3" opacity=".4"/>
+</g>
+<path fill="url(#beam)" d="M128 122L99 52A76 76 0 0 1 188 75Z"/>
+<path stroke="#96ffd0" stroke-width="9" stroke-linecap="round" d="M128 122L197 68"/>
+<g fill="#58ffab" stroke="#04392e" stroke-width="4">
+ <circle cx="85" cy="96" r="12"/><circle cx="160" cy="156" r="13"/><circle cx="111" cy="178" r="8"/>
+</g>
+<circle cx="128" cy="122" r="12" fill="#bbffdc"/>
+</svg>

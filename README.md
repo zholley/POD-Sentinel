@@ -1,0 +1,82 @@
+# POD Sentinel
+
+**Find problems before your customers do.**
+
+POD Sentinel monitors Printify orders and shows which ones need attention. Open the dashboard to see urgent orders, check why an order was flagged, and follow its tracking link. The app runs on your computer and uses the Printify API with read-only access.
+
+## Getting started
+
+| Platform | How to get started |
+| --- | --- |
+| Windows 10 or 11, x64 | If you received the installer, run `POD-Sentinel-1.0.0-Windows-x64-Setup.exe` and open **POD Sentinel** from Start. Python is included. This build is unsigned. |
+| macOS, Apple Silicon or Intel | Native installers still need to be built and tested. See the [Mac build instructions](DISTRIBUTION.md). The build kit contains source code. |
+
+If you downloaded this repository, see [Running from source](#running-from-source).
+
+The dashboard opens in your browser at [127.0.0.1:8765](http://127.0.0.1:8765/). Keep the console open for scheduled checks. Closing the browser leaves the monitor running. Press **Ctrl+C** in the console to stop it.
+
+### Connect your Printify store
+
+1. Open **Settings → Printify Access** and click **Create a Printify API token**.
+2. In Printify, select only `shops.read`, `orders.read`, `catalog.read`, and `print_providers.read`. These allow POD Sentinel to read stores, orders, product information, and provider names.
+3. Paste your token into **Personal access token** and click **Test & save token**. This verifies access to your stores.
+4. Select your store, check the time zone and import window, then click **Save all settings** at the bottom right.
+5. Click **Refresh**. Check the last successful sync time and compare a few orders with Printify.
+
+Each user needs their own token. Never put tokens in a GitHub issue, screenshot, or source file. Shopify order numbers appear when Printify supplies them. No Shopify app is required.
+
+## Reading the dashboard
+
+The overview bar shows order counts. **Shipped** includes delivered orders, so the counts can overlap. **Immediate attention** lists only urgent orders. Open **All Issues** to see every active alert, search orders, or filter by date, provider, and status.
+
+| Issue | What it means |
+| --- | --- |
+| Production Warnings | Production has reached the warning threshold. |
+| Production Overdue | Production has reached the overdue or severe threshold. |
+| Shipping Warnings | Delivery remains unconfirmed after the configured number of days since fulfillment. Check tracking before assuming a delay. |
+| Shipping Exceptions | Printify reports a shipping issue on at least one item in the order. |
+
+**All Issues** counts each affected order once. An order can have multiple issues, and some alerts fall outside the four categories. For example, if the production start is missing, POD Sentinel flags the order using its age and labels that estimate separately.
+
+Click an order to review the issue, products, timestamps, and shipment links. **Acknowledge** keeps the alert visible. **Snooze** hides it for 24 hours. **Dismiss** and **Resolve** hide that specific alert. A more severe alert can still appear later. These actions only affect POD Sentinel.
+
+### Monitoring and analytics
+
+- **Import window** defaults to 30 days. Orders are grouped by creation date in your saved time zone. Increase the window and refresh to review older orders. Shortening the window leaves stored records intact.
+- **Normal and Holiday profiles** let you set different thresholds. Select the first and last dates on the calendar, enable automatic switching, and save. Both dates are included. Normal thresholds resume the next day. The range does not repeat annually.
+- **Provider Analytics** charts average production time by provider and order creation date. Each completed line item with both timestamps contributes one sample. Select a point to see its average and sample count. A provider without a published name appears as `Routed-Unknown (#ID)`.
+- **CSV exports** include all matching rows across pages. Order exports exclude identifying fields by default. Review every export before sharing.
+
+## Local data and privacy
+
+| Platform | Order database and snapshot | API token |
+| --- | --- | --- |
+| Windows | `%LOCALAPPDATA%\POD Sentinel` | Windows Credential Manager |
+| macOS | `~/Library/Application Support/POD Sentinel` | macOS Keychain |
+
+The local dashboard has no separate login. Use it on a trusted computer. The SQLite database and snapshot contain unencrypted customer information. Keep both out of source control and shared folders.
+
+**Settings → Local storage** lets you create or restore one snapshot. **Delete data and token** removes the local database, snapshot, and saved token. Previously exported CSV files remain on disk.
+
+## Troubleshooting
+
+- **Dashboard won't open** — Check that the console is running and only one instance is using port 8765.
+- **Orders are missing** — Check the selected store, import window, and token permissions. Refresh again after an interrupted sync.
+- **Provider details are missing** — Check the catalog and print provider permissions. The provider directory is cached for up to a day, and some IDs may remain unnamed.
+
+## Running from source
+
+Use Python 3.12. On Windows, run **Setup.cmd** once to install dependencies and optionally create a desktop shortcut. Use **Launch.cmd** afterward. For macOS setup and platform limitations, see [Platform support](PLATFORMS.md).
+
+With the project virtual environment active, run the checks before building.
+
+```sh
+python -m unittest
+python launch.py --self-test
+```
+
+The [Native checks workflow](.github/workflows/native.yml) targets Windows x64, Apple Silicon, and Intel Macs. See [Distribution instructions](DISTRIBUTION.md) for packaging, testing, and signing limitations.
+
+---
+
+POD Sentinel is an independent application and is not affiliated with, endorsed by, or sponsored by Printify.

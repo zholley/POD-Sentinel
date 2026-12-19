@@ -1,0 +1,19 @@
+# POD Sentinel 1.0.0 distribution
+
+## Windows 10 and 11 x64
+Close any running copy with Ctrl+C in its console. Run POD-Sentinel-1.0.0-Windows-x64-Setup.exe. Launch POD Sentinel from Start. The desktop shortcut is optional. Python and the required libraries are bundled. Windows may display an unknown publisher warning because this build is unsigned. Verify the file and source before installing.
+
+## Building on Mac
+The Mac build kit contains source code. On each target architecture, use a native Python 3.12 installation, Xcode Command Line Tools and an internet connection. Extract the ZIP, open Terminal in its folder and run:
+
+    sh Build-Mac.command
+
+The script builds one native installer under dist. Use arm64 on Apple Silicon and x86_64 on Intel. Alternatively, put the extracted project including .github into a private GitHub repository and run Native checks in Actions to build both architectures. Download each successful job's artifact. No account tokens are needed to build.
+
+## Installing on Mac
+After native testing, distribute the matching .pkg file. Open it with Installer and authorize installation in Applications. Open Applications > POD Sentinel > POD Sentinel.command. Python and libraries are bundled in Runtime. The launcher opens Terminal. These packages are unsigned and unnotarized. macOS may block them. Plan Developer ID signing and notarization before general distribution. Test installation, launch, Keychain access and upgrades on each supported Mac before sharing.
+
+## First launch
+Keep the console open while using the browser dashboard. Only run one copy. Each recipient should use their own Printify token in Settings and select their own store. Credentials stay in Windows Credential Manager or macOS Keychain. Installing under an existing user account reuses that user's local data. Closing the browser does not stop the server. Press Ctrl+C in the console to stop it.
+
+Share only the appropriate installer and these instructions. Keep your database, backups and credentials private. Windows uninstall leaves user data and credentials intact. To remove them intentionally use Settings > Local storage > Delete data and token before uninstalling. This also removes the local snapshot.
