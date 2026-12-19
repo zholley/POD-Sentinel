@@ -357,18 +357,30 @@ function holidayCalendar(){
  box.innerHTML='<div class="cal-nav"><button aria-label="Previous month" data-shift="-1">‹</button><button aria-label="Next month" data-shift="1">›</button></div><div class="months"></div><div class="cal-summary"><output aria-live="polite"></output><div class="bar"><button class="primary" id="saveDates">Save</button><button id="resetDates">Reset</button></div></div><div role="status" id="dateStatus"></div>'
  const feedback=box.querySelector('#dateStatus')
  const save=box.querySelector('#saveDates')
- save.onclick=async()=>{
-  if(!start||!end){feedback.textContent='Select both dates before saving.';return}
+ const reset=box.querySelector('#resetDates')
+ async function saveSchedule(clear){
+  const automatic=!clear&&$('#autoHoliday').checked
+  if(!clear&&(automatic||start||end)&&(!start||!end)){feedback.textContent='Select both dates before saving.';return}
   if(c.automatic===undefined){feedback.textContent='Restart POD Sentinel to enable holiday scheduling.';return}
-  save.disabled=true
+  const profile=clear?(c.manual_profile||c.profile):$('input[name="monitorMode"]:checked').value
+  save.disabled=reset.disabled=true
   feedback.textContent='Saving…'
   try{
-   await api('settings',{...c,holiday_start:start,holiday_end:end,automatic:$('#autoHoliday').checked,profile:$('input[name="monitorMode"]:checked').value})
+   await api('settings',{...c,holiday_start:clear?'':start,holiday_end:clear?'':end,automatic,profile})
+   if(clear){
+    start=end=''
+    cursor=utc(today.slice(0,7)+'-01')
+    $('#autoHoliday').checked=false
+    $('#autoHoliday').onchange()
+    draw()
+   }
    await load(true)
-   feedback.textContent='Holiday schedule saved.'
+   feedback.textContent=clear?'Holiday dates cleared. Automatic switching is off.':'Holiday schedule saved.'
   }catch(e){feedback.textContent=e.message}
-  finally{save.disabled=false}
+  finally{save.disabled=reset.disabled=false}
  }
+ save.onclick=()=>saveSchedule(false)
+ reset.onclick=()=>saveSchedule(true)
  function paint(){
   feedback.textContent=''
   box.dataset.start=start
@@ -399,10 +411,6 @@ function holidayCalendar(){
    if(!start||end){start=date;end=''}
    else [start,end]=[start,date].sort()
    paint()
-  }else if(e.target.id==='resetDates'){
-   start=c.holiday_start||'';end=c.holiday_end||''
-   cursor=utc((start||today).slice(0,7)+'-01')
-   draw()
   }
  }
  draw()
@@ -614,10 +622,10 @@ document.onclick=async e=>{
  const automatic=$('#autoHoliday').checked
  const p={...c,automatic,profile:mode,shops:selectedStores(),history:+val('history'),interval:+val('interval')}
  const {start,end}=$('#holidayDates').dataset
- if(automatic||start){
+ p.holiday_start=start
+ p.holiday_end=end
+ if(automatic||start||end){
   if(c.automatic===undefined)return alert('Restart POD Sentinel to enable automatic holiday dates.')
-  p.holiday_start=start
-  p.holiday_end=end
   if(!p.holiday_start||!p.holiday_end||p.holiday_end<p.holiday_start){
    $('#message').textContent='Choose both dates with the end on or after the start.'
    return alert($('#message').textContent)

@@ -52,7 +52,7 @@ Click an order to review the issue, products, timestamps, and shipment links. **
 ### Monitoring and analytics
 
 - **Import window** defaults to 30 days. Orders are grouped by creation date in your saved time zone. Increase the window and refresh to review older orders. Shortening the window leaves stored records intact.
-- **Normal and Holiday profiles** let you set different thresholds. Select the first and last dates on the calendar, enable automatic switching, and save. Both dates are included. Normal thresholds resume the next day. The range does not repeat annually.
+- **Normal and Holiday profiles** let you set different thresholds. Select the first and last dates on the calendar, enable automatic switching, and save. Both dates are included. Normal thresholds resume the next day. The range does not repeat annually. **Reset** immediately clears the saved dates and turns off automatic switching. Your manual profile and thresholds stay unchanged.
 - **Provider Analytics** charts average production time by provider and order creation date. Each completed line item with both timestamps contributes one sample. Select a point to see its average and sample count. A provider without a published name appears as `Routed-Unknown (#ID)`.
 - **CSV exports** include all matching rows across pages. Order exports exclude identifying fields by default. Review every export before sharing.
 

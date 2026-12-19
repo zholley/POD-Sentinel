@@ -43,6 +43,10 @@ class Synthetic(unittest.TestCase):
                 app.change('settings',dict(cfg,holiday_end=end))
         app.change('settings',dict(cfg,automatic=False,profile='holiday'))
         self.assertEqual(app.data()['cfg']['profile'],'holiday')
+        app.change('settings',dict(cfg,automatic=False,profile='holiday',holiday_start='',holiday_end=''))
+        saved=app.data()['cfg']
+        self.assertEqual((saved['holiday_start'],saved['holiday_end'],saved['automatic'],saved['profile']),
+                         ('','',False,'holiday'))
 
     def test_catalog_comparisons(self):
         item=dict(blueprint_id=42,print_provider_id=8,status='fulfilled',
