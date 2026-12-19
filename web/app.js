@@ -467,7 +467,7 @@ function settings(){
  view.oninput=null
  view.innerHTML=panel('Printify access',
  '<a class="primary token-link" href="https://printify.com/app/account/api" target="_blank" rel="noopener noreferrer" aria-label="Create a Printify API token (opens in a new tab)">Create a Printify API token ↗</a>'+
- '<p>In Printify, select only these four read-only permissions for POD Sentinel. Leave all other permissions unchecked.</p>'+
+ '<p>In Printify, go to <b>Account &amp; Help → Connections</b> to create a token. Select only these four read-only permissions for POD Sentinel. Leave all other permissions unchecked.</p>'+
  '<div class="bar token-scopes"><code>shops.read</code><code>orders.read</code><code>catalog.read</code><code>print_providers.read</code></div>'+
  input('token','Personal access token','password')+button('connect','Test & save token')+'<p>Leave blank to test the saved token. Saved in your operating system’s credential store.</p>'+
  '<div id="stores"></div>'+input('history','Import days','number',c.history)+select('interval',[0,15,30,60,120],'Sync minutes (0 manual)',c.interval))+

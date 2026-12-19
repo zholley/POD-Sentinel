@@ -24,7 +24,7 @@ The dashboard opens in your browser at [127.0.0.1:8765](http://127.0.0.1:8765/).
 
 ### Connect your Printify store
 
-1. Open **Settings → Printify Access** and click **Create a Printify API token**.
+1. In Printify, go to **Account & Help → Connections** to create a personal access token. You can also use **Create a Printify API token** in POD Sentinel under **Settings → Printify Access**.
 2. In Printify, select only `shops.read`, `orders.read`, `catalog.read`, and `print_providers.read`. These allow POD Sentinel to read stores, orders, product information, and provider names.
 3. Paste your token into **Personal access token** and click **Test & save token**. This verifies access to your stores.
 4. Select your store, check the time zone and import window, then click **Save all settings** at the bottom right.
