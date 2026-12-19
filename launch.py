@@ -18,6 +18,9 @@ def self_test():
                   'assets/POD-Sentinel.ico'):
         if not (RESOURCES / asset).is_file():
             raise FileNotFoundError(asset)
+    ui = (RESOURCES / 'web/app.js').read_text(encoding='utf-8')
+    if 'Account &amp; Help → Connections' not in ui:
+        raise RuntimeError('Missing Printify token setup instructions')
     ZoneInfo('America/New_York')
     native_vault()
     uvicorn.Config(app, host='127.0.0.1', port=8765, access_log=False).load()
