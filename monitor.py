@@ -1,6 +1,8 @@
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 import time
+from email.utils import parsedate_to_datetime
+from math import ceil
 import httpx
 
 
@@ -29,6 +31,9 @@ class Failure(Exception):
 
 
 def fetch(client,path,*,catalog=False,**params):
+    retry_at=getattr(client,'retry_at',None)
+    if isinstance(retry_at,datetime) and now()<retry_at:
+        raise Failure('Printify rate limit reached. Retry later.')
     for attempt in range(4):
         time.sleep(.7 if catalog else .2)
         try:
@@ -44,7 +49,15 @@ def fetch(client,path,*,catalog=False,**params):
             if r.status_code != 429 and r.status_code < 500:
                 raise Failure(f'Printify returned HTTP {r.status_code}. Check selected shops.')
             wait = r.headers.get('Retry-After','0')
-            if wait.isdigit() and int(wait)>120:
+            if not wait.isdigit():
+                try:
+                    wait=str(max(0,ceil((parsedate_to_datetime(wait)-now()).total_seconds())))
+                except (TypeError,ValueError,OverflowError):
+                    wait='0'
+            if r.status_code==429 and (attempt==3 or int(wait)>120):
+                client.retry_at=now()+timedelta(seconds=int(wait) or 60)
+                raise Failure('Printify rate limit reached. Retry later.')
+            if int(wait)>120:
                 raise Failure('Rate limited. Retry later.')
         except httpx.TransportError:
             wait='0'
@@ -88,8 +101,12 @@ def save(db,shop,o,cutoff,channel=None):
     # Shopify imports can have order_type "api" too. Never substitute an API external_id.
     meta=o.get('metadata') or {}
     label=str(meta.get('shop_order_label') or '').strip()
+    db.execute('delete from shopify_order_ids where k=?',(key,))
     if channel=='shopify' and meta.get('order_type')!='manual' and meta.get('shop_order_id') and label:
         db.execute('insert or replace into shopify_labels values(?,?)',(key,label))
+        order_id=str(meta['shop_order_id']).strip().removeprefix('gid://shopify/Order/')
+        if order_id.isascii() and order_id.isdecimal():
+            db.execute('insert into shopify_order_ids values(?,?)',(key,order_id))
     else:
         db.execute('delete from shopify_labels where k=?',(key,))
     db.execute('delete from items where k=?',(key,))

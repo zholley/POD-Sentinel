@@ -32,7 +32,9 @@ jobs:
       - run: python packaging/build.py
       - if: runner.os == 'Windows'
         shell: pwsh
-        run: '& ".\dist\POD Sentinel\POD Sentinel.exe" --self-test --test-credential'
+        run: |
+          $app = Start-Process -FilePath ".\dist\POD Sentinel\POD Sentinel.exe" -ArgumentList '--self-test --test-credential' -Wait -PassThru -WindowStyle Hidden
+          if ($app.ExitCode -ne 0) { throw "Packaged credential test failed" }
       - if: runner.os == 'macOS'
         run: python packaging/macos.py
       - if: runner.os == 'Windows'
@@ -53,6 +55,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: POD-Sentinel-*
@@ -71,8 +74,9 @@ jobs:
             test -s "POD-Sentinel-$version-$suffix"
             files+=("POD-Sentinel-$version-$suffix")
           done
+          cp "../POD Sentinel User Guide.pdf" "POD-Sentinel-$version-User-Guide.pdf"
+          files+=("POD-Sentinel-$version-User-Guide.pdf")
           sha256sum "${files[@]}" > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "POD Sentinel $version" --generate-notes \
-            --notes "Unsigned installers. Mac packages are not notarized. See the README for installation instructions." \
+            --title "POD Sentinel $version" --notes-file ../CHANGELOG.md \
             "${files[@]}" SHA256SUMS.txt

@@ -23,6 +23,76 @@ class MemoryVault:
 
 
 class DesktopTests(unittest.TestCase):
+    def test_windows_startup_preference(self):
+        from unittest.mock import MagicMock
+        registry=MagicMock()
+        registry.QueryValueEx.side_effect=FileNotFoundError
+        with patch.dict(sys.modules,winreg=registry),patch.object(sys,'platform','win32'):
+            self.assertFalse(desktop.windows_startup())
+            registry.SetValueEx.assert_not_called()
+            desktop.windows_startup(True)
+            cmd=registry.SetValueEx.call_args.args[-1]
+            self.assertIn('pythonw.exe"',cmd)
+            self.assertTrue(cmd.endswith('launch.py" --background'))
+            registry.QueryValueEx.side_effect=None
+            registry.QueryValueEx.return_value=(cmd,registry.REG_SZ)
+            self.assertTrue(desktop.windows_startup())
+            desktop.windows_startup(False)
+            registry.DeleteValue.assert_called_once()
+            with patch.object(sys,'frozen',True,create=True):
+                self.assertEqual(desktop.startup_command(),f'"{sys.executable}" --background')
+
+    def test_background_start(self):
+        import asyncio
+        import launch
+        from fastapi import FastAPI
+        site=FastAPI()
+        with patch.object(launch,'app',site),patch.object(launch,'open_dashboard') as opened,patch.object(
+                launch,'start_tray') as tray,patch.object(launch.uvicorn.Server,'startup'):
+            server=launch.BrowserServer(launch.uvicorn.Config(site,log_config=None))
+            server.background=True
+            server.started=True
+            asyncio.run(server.startup())
+            tray.assert_called_once_with('http://127.0.0.1:8765/',server.request_exit)
+            opened.assert_not_called()
+
+    def test_relaunch_opens_only_sentinel(self):
+        import threading
+        import launch
+        from fastapi import FastAPI
+        from fastapi.responses import HTMLResponse
+
+        site=FastAPI()
+        page=(desktop.RESOURCES/'web/index.html').read_text(encoding='utf-8')
+
+        @site.get('/')
+        def index():
+            return HTMLResponse(page)
+
+        ready=threading.Event()
+        with patch.object(launch,'app',site),patch.object(launch,'PORT',0),patch.object(launch,'start_tray') as tray,patch.object(
+                launch,'open_dashboard',side_effect=lambda *a,**kw: ready.set() or True) as opened:
+            worker=threading.Thread(target=launch.launch,daemon=True)
+            worker.start()
+            self.assertTrue(ready.wait(5))
+            server=site.state.request_exit.__self__
+            try:
+                port=server.servers[0].sockets[0].getsockname()[1]
+                with patch.object(launch,'PORT',port),patch.object(launch,'BrowserServer') as duplicate:
+                    launch.launch(background=True)
+                    opened.assert_called_once()
+                    launch.launch()
+                    opened.assert_called_with(f'http://127.0.0.1:{port}/',wait=True)
+                    page='<title>Other service</title>'
+                    self.assertFalse(launch.dashboard_running())
+                    duplicate.assert_not_called()
+            finally:
+                site.state.request_exit()
+                worker.join(5)
+            self.assertFalse(worker.is_alive())
+            tray.assert_called_once()
+            tray.return_value.close.assert_called_once()
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

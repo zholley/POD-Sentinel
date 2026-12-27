@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POD Sentinel | User Guide</title>
+<style>
+@page{size:letter;margin:0}
+*{box-sizing:border-box}
+body{margin:0;background:#e6eeeb;color:#233d38;font:14.5px/1.36 "Segoe UI",Arial,sans-serif;print-color-adjust:exact}
+article{background:white;margin:22px auto;width:8.5in;min-height:11in;padding:34px 49px 24px;display:flex;flex-direction:column;break-after:page}
+article:last-child{break-after:auto}
+header,footer,nav{display:flex;align-items:center;gap:12px}
+header{background:#0d332c;color:white;border-radius:12px;padding:13px 20px;font-size:20px;font-weight:650}
+svg{width:32px;height:35px}
+header span,footer span{margin-left:auto;font-size:12px;letter-spacing:1.6px;font-weight:600}
+header span{color:#97efcd}
+h1,h2,p{margin:0}
+h1{font-size:34px;line-height:1.15;letter-spacing:-.7px;color:#0d332c;margin:19px 0 8px}
+h2{color:#08694f;font-size:19px;margin:18px 0 5px}
+p+p{margin-top:8px}
+#p4 h2{margin-top:11px}
+#p4 p{line-height:1.29}
+#p4 p+p{margin-top:5px}
+ol{padding-left:23px;margin:5px 0 0}
+li{padding-left:4px;margin-bottom:6px}
+li::marker{color:#087554;font-weight:bold}
+a{color:#00684e;text-underline-offset:3px}
+nav{font-size:14px;justify-content:space-between;margin:16px 0 0;flex-wrap:wrap}
+aside{background:#e8f7ef;padding:13px 16px;border-left:4px solid #06815c;margin-top:16px}
+table{border-collapse:collapse;width:100%;margin:9px 0;font-size:14px}
+td,th{padding:5px 9px;text-align:left;vertical-align:top;border-bottom:1px solid #dbe6e1}
+th{background:#eaf2ef;color:#224740}
+td:first-child{font-weight:650;width:28%}
+td:not(:first-child){line-height:1.4}
+code{font-size:13px;background:#eef3f1;padding:1px 4px}
+mark{background:#ffdf79}
+footer{margin-top:auto;padding-top:15px;color:#48645c;font-size:13px}
+footer a{text-decoration:none}
+@media print{article{margin:0}}
+@media screen and (max-width:820px){article{width:100%;min-height:0;margin:0;padding:24px 5%}header{font-size:17px}header span{font-size:10px}h1{font-size:28px}td,th{padding:6px 4px}code{overflow-wrap:anywhere}table{font-size:13px}}
+</style><body><article id="p1"><header><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 52" fill="none" stroke="#56e8b1" stroke-width="3"><path d="M24 3 44 10v13q0 15-20 26Q4 38 4 23V10Z"/><circle cx="24" cy="24" r="12" stroke-dasharray="60 16"/><path d="m24 24 14-14"/><circle cx="24" cy="24" r="3" fill="#56e8b1"/></svg>POD Sentinel<span>USER GUIDE &nbsp; / &nbsp; 01</span></header>
+<h1>Get started with POD Sentinel</h1>
+<p>Use POD Sentinel to spot Printify orders that need attention and keep track of customers to contact. It reads your orders. Alert decisions and notes stay on your computer and never change an order in Printify.</p>
+<nav><a href="#p2">02 · Review orders</a><a href="#p3">03 · Manage follow-ups</a><a href="#p4">04 · Settings &amp; help</a></nav>
+<h2>Open the dashboard</h2>
+<p><b>Windows</b> · Open POD Sentinel from Start or your shortcut. If you’re using the local project, choose <b>POD Sentinel (Local)</b> or run <b>Launch.cmd</b>.</p>
+<p><b>Mac</b> · Open <b>Applications → POD Sentinel → POD Sentinel.command</b>. Leave the Terminal window open while monitoring.</p>
+<p>Already running? Visit <a href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a> on the same computer. Use a trusted device. Anyone with access to the dashboard can see your local order data.</p>
+<h2>Connect Printify once</h2>
+<ol>
+<li>In the sidebar, open <b>Settings → Printify access</b>. Click <b>Create a Printify API token</b>, or go to <b>Account &amp; Help → Connections</b> in Printify.</li>
+<li>Create a personal access token with only these four read permissions.<br><code>shops.read</code> <code>orders.read</code> <code>catalog.read</code> <code>print_providers.read</code></li>
+<li>Paste it into <b>Personal access token</b> and click <b>Test &amp; save token</b>. Keep your token private. The app saves it in Windows Credential Manager or macOS Keychain.</li>
+<li>Select your store. Use <b>Add another store</b> if needed. Check the import window, sync interval and time zone.</li>
+<li>Click <b>Save all settings</b> at the bottom right, then <b>Refresh</b> in the header. Check the last sync time and compare a few orders with Printify.</li>
+</ol>
+<h2>Set up Shopify links</h2>
+<p>To open orders in Shopify, click <b>Home</b> in Shopify Admin. Copy the highlighted part of your own address into <b>Shopify store handle</b> beside the matching Printify store.</p>
+<aside><code>https://admin.shopify.com/store/<mark>my-store</mark></code><br>In this example, enter <b>my-store</b>. Save your settings. This field is optional and no Shopify app is required.</aside>
+<h2>Start each day</h2>
+<p>Check the last sync time, review <b>Immediate attention</b>, then open <b>Follow-Up Manager</b> for customers due today. Use the sun or moon in the header to switch themes.</p>
+<footer><a href="#p1">POD Sentinel &nbsp; / &nbsp; Version 1.1.0 · Earlier releases may differ</a><span>01 &nbsp; / &nbsp; 04</span></footer></article>
+<article id="p2"><header><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 52" fill="none" stroke="#56e8b1" stroke-width="3"><path d="M24 3 44 10v13q0 15-20 26Q4 38 4 23V10Z"/><circle cx="24" cy="24" r="12" stroke-dasharray="60 16"/><path d="m24 24 14-14"/><circle cx="24" cy="24" r="3" fill="#56e8b1"/></svg>POD Sentinel<span>USER GUIDE &nbsp; / &nbsp; 02</span></header>
+<h1>Review orders and alerts</h1>
+<p>The dashboard’s top bar is informational. Orders with issues shows the share of all orders in the window with an active issue. Counts can overlap. For example, <b>Shipped</b> includes delivered orders. Click a card below the bar or its matching sidebar link to see the affected orders.</p>
+<h2>Choose the right list</h2>
+<table><tr><th>View</th><th>What you’ll find</th></tr>
+<tr><td>Immediate attention</td><td>Urgent orders only. Read the Issue column to see what needs action.</td></tr>
+<tr><td>All Issues</td><td>Every order with an active issue, including payment or fulfillment problems. An order can have several issues but counts once here.</td></tr>
+<tr><td>Production Warnings</td><td>Production has reached your warning threshold.</td></tr>
+<tr><td>Production Overdue</td><td>Production has reached the overdue or severe threshold.</td></tr>
+<tr><td>Shipping Warnings</td><td>Delivery is still unconfirmed after your chosen number of days since fulfillment. Check tracking before assuming a delay.</td></tr>
+<tr><td>Shipping Exceptions</td><td>Printify reports a shipping issue on at least one item.</td></tr></table>
+<aside><b>Looking for an order without an issue?</b> In <b>All Issues → Find orders</b>, type a name, order number, product or tracking number. Even a partial match works. Search covers your import window. Clear the search to return to active issues. Date, provider and status filters still apply.</aside>
+<h2>Open an order</h2>
+<p>Click a row to see dates, items, providers and alerts. Use the shipment link to check carrier updates. <b>Open in Printify</b> takes you to the source order. Shopify links open the order or search by number when available. For help, use <b>Printify Support</b> in the order popup.</p>
+<h2>Choose an action for each alert</h2>
+<table><tr><td>Acknowledge</td><td>Mark it as seen and keep it visible.</td></tr>
+<tr><td>Snooze 24h</td><td>Hide it for 24 hours. It can return if the issue still applies.</td></tr>
+<tr><td>Dismiss</td><td>Hide this alert without marking the problem fixed.</td></tr>
+<tr><td>Resolve</td><td>Mark this alert as handled. A different or more severe issue may still appear.</td></tr></table>
+<p>Use <b>Undo</b> if you just dismissed or resolved the wrong alert. You can also restore it later from <b>Alert History</b>.</p>
+<footer><a href="#p1">POD Sentinel &nbsp; / &nbsp; Version 1.1.0</a><span>02 &nbsp; / &nbsp; 04</span></footer></article>
+<article id="p3"><header><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 52" fill="none" stroke="#56e8b1" stroke-width="3"><path d="M24 3 44 10v13q0 15-20 26Q4 38 4 23V10Z"/><circle cx="24" cy="24" r="12" stroke-dasharray="60 16"/><path d="m24 24 14-14"/><circle cx="24" cy="24" r="3" fill="#56e8b1"/></svg>POD Sentinel<span>USER GUIDE &nbsp; / &nbsp; 03</span></header>
+<h1>Manage customer follow-ups</h1>
+<p><b>Follow-Up Manager</b> is your contact list for unresolved customer questions. Entries stay on the list even after an order leaves your import window. POD Sentinel reminds you to reach out. You send the customer’s message yourself.</p>
+<h2>Add a follow-up</h2>
+<ol><li>Open an order and choose <b>+ Add to Follow-Up</b>. For a customer without a matching order, use <b>Follow-Up Manager → + Add Manual Follow-Up</b>.</li>
+<li>Check the customer name and email. For a manual entry, you can enter a Shopify number with or without the leading <b>#</b>.</li>
+<li>Choose <b>High</b>, <b>Normal</b> or <b>Low</b>. Use the calendar to pick an optional follow-up date. Enter what to do next in Notes, then click <b>Add follow-up</b>.</li></ol>
+<aside><b>Example</b> · A customer reports a missing package. Check tracking, set a follow-up date for tomorrow and enter “Check for a delivery scan and email the customer with an update.”</aside>
+<h2>Work through your list</h2>
+<p>High priority appears first, then Normal and Low. The oldest entries come first within each priority. Change priority right on the row. Look for <b style="color:#104e99">Due today</b> in blue or <b style="color:#ac1831">Overdue</b> in red.</p>
+<p>Use <b>Edit</b> to update Notes or the due date. Track packages under the order number and record Printify ticket dates in the popup. Clear the date to cancel the reminder. Use <b>Copy email</b> to copy an address. <b>Complete</b> permanently removes the follow-up and leaves the order and its alerts intact.</p>
+<h2>Receive reminders</h2>
+<p>Keep both <b>Follow-up reminders</b> on this page and <b>Desktop notifications</b> in Settings on. Both default to on. The page switch saves immediately and only affects follow-ups.</p>
+<p>You get one reminder for each scheduled date in your time zone. Due items are grouped together. If the app was closed, it checks for missed reminders when it starts again.</p>
+<p>Header reminders stay visible until dismissed or completed. Dismiss hides one reminder in this browser. View opens the manager.</p>
+<h2>Review Alert History</h2>
+<p>Find dismissed, resolved and snoozed alerts within the import window. Select <b>Restore</b> to undo a decision. An active issue returns to All Issues.</p>
+<p>To remove entries, check individual rows or the top checkbox for all, then confirm <b>Permanently Delete</b>. These entries cannot be restored individually. The orders remain. Rebuilding alerts can flag the same issues again.</p>
+<footer><a href="#p1">POD Sentinel &nbsp; / &nbsp; Version 1.1.0</a><span>03 &nbsp; / &nbsp; 04</span></footer></article>
+<article id="p4"><header><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 52" fill="none" stroke="#56e8b1" stroke-width="3"><path d="M24 3 44 10v13q0 15-20 26Q4 38 4 23V10Z"/><circle cx="24" cy="24" r="12" stroke-dasharray="60 16"/><path d="m24 24 14-14"/><circle cx="24" cy="24" r="3" fill="#56e8b1"/></svg>POD Sentinel<span>USER GUIDE &nbsp; / &nbsp; 04</span></header>
+<h1>Settings, reports and help</h1>
+<h2>Adjust monitoring</h2>
+<p>The default import window covers orders created in the last <b>30 days</b>. Sync runs every <b>30 minutes</b> while the app is running. Choose <b>0</b> for manual refresh. Under Preferences, enter your time zone, date format and notification settings. Click <b>Save all settings</b>.</p>
+<table><tr><th>Default profile</th><th>Production days<br>Warning / Overdue / Severe</th><th>Shipping days<br>Warning / Extended</th></tr>
+<tr><td>Normal</td><td>4 / 5 / 7</td><td>8 / 10</td></tr><tr><td>Holiday</td><td>6 / 7 / 8</td><td>10 / 12</td></tr></table>
+<p>Production starts when Printify reports it. If that date is missing, the app labels the estimate as order age. Shipping starts at fulfillment. Printify does not supply the last carrier scan.</p>
+<p><b>Normal</b> is the default. For annual switching, turn on <b>Switch to Holiday profile automatically</b>, select the first and last days on the calendar and click <b>Save</b>. Both days count. Normal resumes the next day. <b>Reset</b> clears the dates and turns switching off.</p>
+<h2>Compare providers and export records</h2>
+<p>In <b>Provider Analytics</b>, select a point to see average production time and sample count for orders created that day. Units in Production counts individual items. <b>Routed-Unknown</b> means the provider name was unavailable.</p>
+<p><b>Average Production Days</b> covers production start to fulfillment. <b>Average Shipping Days</b> covers fulfillment to confirmed delivery, including any wait for pickup.</p>
+<p><b>Average Total Days</b> covers order placement to confirmed delivery, including time on hold before production. Shipping and total averages use delivered packages with the required dates and a provider match.</p>
+<p><b>Export CSV</b> saves matching rows. Order exports omit identifying fields by default. Follow-up exports include names, email addresses and notes. Review files before sharing.</p>
+<h2>Keep monitoring in the background</h2>
+<p>Close only the browser. Reopen the app with its shortcut or click the Windows tray shield. In <b>Preferences</b>, you can enable background startup at Windows sign-in. Use the red power button and choose <b>Exit</b> to stop monitoring and reminders.</p>
+<p>Desktop notifications group new urgent issues after each sync. If alerts are silent, check the app’s switches, system notification permissions and Focus settings.</p>
+<h2>Quick fixes and backups</h2>
+<p><b>Missing orders?</b> Check your store and filters, increase Import days, save and refresh. If needed, test the saved token with the field blank.</p>
+<p><b>Before a reset</b>, use <b>Settings → Local storage → Create snapshot</b>. Restoring replaces current local records. Rebuild alerts clears alert decisions for selected stores. Delete data and token also removes the snapshot. Keep backups and tokens private.</p>
+<footer><a href="#p1">POD Sentinel &nbsp; / &nbsp; Version 1.1.0</a><span>04 &nbsp; / &nbsp; 04</span></footer></article></body></html>

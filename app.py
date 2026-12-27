@@ -1,3 +1,4 @@
+import asyncio
 import json
 import desktop
 import catalog
@@ -5,8 +6,10 @@ import sqlite3
 import threading
 import time
 from contextlib import asynccontextmanager, closing
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
+from urllib.parse import quote
+from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI, Request
@@ -23,23 +26,27 @@ backup=root/'snapshot.bak'
 lock=threading.Lock()
 local_changes=threading.Lock()
 state=dict(progress='',error='',next=None)
+REFRESH_DELAY=timedelta(minutes=5)
 
 
 class Settings(BaseModel):
     shops:list[int]=[]
+    shopify_handles:dict[str,str]={}
     interval:Literal[0,15,30,60,120]=30
     history:int=Field(30,ge=1,le=36500)
-    normal:list[int]=[3,5,7,7,14]
-    holiday:list[int]=[3,5,7,7,14]
+    normal:list[int]=[4,5,7,8,10]
+    holiday:list[int]=[6,7,8,10,12]
     profile:Literal['normal','holiday']='normal'
     automatic:bool=False
-    holiday_start:str=''
-    holiday_end:str=''
+    holiday_start:str='2026-11-20'
+    holiday_end:str='2026-12-20'
     zone:str='America/New_York'
     business:bool=False
     company:str=''
     format:str='en-US'
     theme:str='light'
+    notifications:bool=True
+    followup_reminders:bool=True
 
 
 def connect():
@@ -76,18 +83,56 @@ def init():
 
 
 def ensure_labels(db):
+    db.execute('create table if not exists sync_limits(name text primary key,value text)')
     catalog.initialize(db)
+    db.execute('''create table if not exists followups(
+        k text primary key,customer text not null,email text not null,
+        reason text not null,added text not null)''')
+    columns={r[1] for r in db.execute('pragma table_info(followups)')}
+    if 'priority' not in columns:
+        db.execute("alter table followups add column priority text not null default 'Normal' check(priority in ('High','Normal','Low'))")
+    if 'due' not in columns:
+        db.execute("alter table followups add column due text not null default ''")
+    if 'reminded' not in columns:
+        db.execute("alter table followups add column reminded integer not null default 0")
+    if 'ticket' not in columns:
+        db.execute("alter table followups add column ticket integer not null default 0")
+    db.execute('create table if not exists order_tickets(k text primary key)')
+    if 'ticket_date' not in columns:
+        db.execute('alter table followups add column ticket_date text')
+    if 'ticket_date' not in {r[1] for r in db.execute('pragma table_info(order_tickets)')}:
+        db.execute('alter table order_tickets add column ticket_date text')
+    db.execute('create table if not exists manual_followups(k text primary key,shop integer,label text)')
     db.execute('create table if not exists shopify_labels(k text primary key,label text)')
+    db.execute('create table if not exists shopify_order_ids(k text primary key,shopify_id text)')
 
 
-def settings(db):
+def holiday_window(start,end,today):
+    """Return the active or next inclusive annual range in local dates."""
+    first,last=map(date.fromisoformat,(start,end))
+    crosses=(last.month,last.day)<(first.month,first.day)
+    def occurrence(d,year):
+        try:
+            return d.replace(year=year)
+        except ValueError:  # February 29 in a non-leap year
+            return date(year,2,28)
+    year=today.year
+    if occurrence(last,year)<today:
+        year+=1
+    return occurrence(first,year-int(crosses)),occurrence(last,year)
+
+
+def settings(db,*,calendar=False):
     row=db.execute('select value from settings').fetchone()
     cfg=(Settings.model_validate_json(row[0]) if row else Settings()).model_dump()
-    if cfg['automatic']:
-        cfg['manual_profile']=cfg['profile']
-        today=now().astimezone(ZoneInfo(cfg['zone'])).date().isoformat()
-        inside=cfg['holiday_start']<=today<=cfg['holiday_end']
-        cfg['profile']='holiday' if inside else 'normal'
+    if (calendar or cfg['automatic']) and cfg['holiday_start'] and cfg['holiday_end']:
+        today=now().astimezone(ZoneInfo(cfg['zone'])).date()
+        start,end=holiday_window(cfg['holiday_start'],cfg['holiday_end'],today)
+        if calendar:
+            cfg['holiday_window']=[start.isoformat(),end.isoformat()]
+        if cfg['automatic']:
+            cfg['manual_profile']=cfg['profile']
+            cfg['profile']='holiday' if start<=today<=end else 'normal'
     return cfg
 
 
@@ -101,13 +146,15 @@ def client(token=''):
         if not token:
             raise Failure('Connect in Settings first.')
     return httpx.Client(base_url='https://api.printify.com/v1/',timeout=25,trust_env=False,
-        headers={'Authorization':'Bearer '+token,'User-Agent':'POD Sentinel/1.0.3'})
+        headers={'Authorization':'Bearer '+token,'User-Agent':'POD Sentinel/1.1.0'})
 
 
 def records(db,cfg,write=False):
     t=now().isoformat()
     result=[]
-    actions={(r[0],r[1]):r[2] for r in db.execute('select * from actions where until is null or until>?',(t,))}
+    actions={}
+    for key,label,action,until in db.execute('select k,label,action,until from actions where until is null or until>?',(t,)):
+        actions.setdefault(key,{})[label]=action
     children={}
     for table in ('items','shipments'):
         groups={}
@@ -119,7 +166,9 @@ def records(db,cfg,write=False):
         for child in db.execute(query):
             groups.setdefault(child['k'],[]).append(dict(child))
         children[table]=groups
-    for row in db.execute('select orders.*,label as shopify from orders left join shopify_labels using(k) order by created desc'):
+    for row in db.execute('''select orders.*,label as shopify,shopify_id from orders
+                             left join shopify_labels using(k) left join shopify_order_ids using(k)
+                             order by created desc'''):
         o=dict(row)
         if o['shop'] not in cfg['shops']:
             continue
@@ -130,13 +179,42 @@ def records(db,cfg,write=False):
         if write:
             db.execute('delete from alerts where k=?',(k,))
             db.executemany('insert into alerts values(?,?)',[(k,l) for l in labels])
-        o['alerts']={l:actions.get((k,l),'open') for l in labels}
+        decisions=actions.get(k,{})
+        o['alerts']={l:decisions.get(l,'open') for l in labels if decisions.get(l)!='deleted'}
+        o['alertHistory']={l:a for l,a in decisions.items() if a in ('dismiss','resolve','snooze')}
         result.append(o)
     return result
 
 
+def new_urgent_count(rows,previous,cfg):
+    zone=ZoneInfo(cfg['zone'])
+    today=now().astimezone(zone).date()
+    cutoff=today-timedelta(days=cfg['history'])
+    return sum(1 for row in rows if any(
+        action=='open' and (label.startswith('Confirmed') or 'severe' in label)
+        and (row['k'],label) not in previous for label,action in row['alerts'].items()
+    ) and row['created'] and cutoff<=datetime.fromisoformat(row['created']).astimezone(zone).date()<=today)
+
+
+def sync_scope(cfg):
+    return json.dumps([sorted(set(cfg['shops'])),cfg['history']])
+
+
+def sync_status(db,cfg=None):
+    last=db.execute("select max(at) from syncs where error=''").fetchone()[0]
+    limits=dict(db.execute('select name,value from sync_limits'))
+    current=now()
+    until=current
+    if last and limits.get('scope') in (None,sync_scope(cfg or settings(db))):
+        until=max(until,datetime.fromisoformat(last)+REFRESH_DELAY)
+    if 'retry' in limits:
+        until=max(until,datetime.fromisoformat(limits['retry']))
+    return dict(last=last,refreshAt=until.isoformat() if until>current else None)
+
+
 def sync():
     error=''
+    api=None
     try:
         with closing(connect()) as db:
             cfg=settings(db)
@@ -154,26 +232,63 @@ def sync():
                                 save(db,shop,order,cutoff,channels.get(shop))
                 catalog.refresh(db,api,cfg['shops'],cutoff,state)
             with db:
-                records(db,cfg,True)
+                previous={tuple(r) for r in db.execute('select k,label from alerts')} if cfg['notifications'] else None
+                rows=records(db,cfg,True)
+            if previous is not None:
+                count=new_urgent_count(rows,previous,cfg)
+                if count:
+                    try:
+                        desktop.notify_urgent(count,getattr(app.state,'tray',None))
+                    except Exception:
+                        # Desktop notification failures must never fail an order import.
+                        pass
     except (Failure,desktop.CredentialError) as e:
         error=str(e)
     except Exception:
         error='Import interrupted. Check credentials, disk space and response format.'
     finally:
         try:
-            state.update(progress='',error=error)
             with closing(connect()) as db, db:
                 db.execute('insert into syncs values(?,?)',(now().isoformat(),error))
+                if not error:
+                    db.execute("insert or replace into sync_limits values('scope',?)",(sync_scope(cfg),))
+                retry=getattr(api,'retry_at',None)
+                if isinstance(retry,datetime):
+                    db.execute("insert or replace into sync_limits values('retry',?)",(retry.isoformat(),))
                 schedule(settings(db))
         finally:
+            state.update(progress='',error=error)
             lock.release()
 
 
 def start():
     if not lock.acquire(False):
         raise Failure('A task is already running.')
-    state.update(progress='Contacting Printify…',next=None,error='')
-    threading.Thread(target=sync,daemon=True).start()
+    try:
+        with closing(connect()) as db:
+            if sync_status(db)['refreshAt']:
+                raise Failure('Please wait for the Refresh countdown to finish.')
+        state.update(progress='Contacting Printify…',next=None,error='')
+        threading.Thread(target=sync,daemon=True).start()
+    except Exception:
+        lock.release()
+        raise
+
+
+def remind_followups():
+    with local_changes,closing(connect()) as db,db:
+        cfg=settings(db)
+        if not cfg['notifications'] or not cfg['followup_reminders']:
+            return
+        today=now().astimezone(ZoneInfo(cfg['zone'])).date().isoformat()
+        pending=[(r['k'],) for r in db.execute('''
+            select f.k,coalesce(o.shop,m.shop) as shop from followups f
+            left join orders o using(k) left join manual_followups m using(k)
+            where (o.k is not null or m.k is not null)
+            and f.due!='' and f.due<=? and f.reminded=0''',(today,))
+            if r['shop'] is None or r['shop'] in cfg['shops']]
+        if pending and desktop.notify_followups(len(pending),getattr(app.state,'tray',None)):
+            db.executemany('update followups set reminded=1 where k=?',pending)
 
 
 @asynccontextmanager
@@ -185,17 +300,35 @@ async def lifespan(app):
         row=db.execute('select error from syncs order by rowid desc limit 1').fetchone()
         state['error']=row[0] if row else ''
     stop=threading.Event()
+    app.state.stop_monitor=stop
     def timer():
+        next_reminder=0
         while not stop.wait(5):
+            if time.monotonic()>=next_reminder:
+                next_reminder=time.monotonic()+30
+                try:
+                    remind_followups()
+                except (OSError,sqlite3.Error,RuntimeError):
+                    # Retry on the next check without interrupting scheduled syncs.
+                    pass
             due=state['next']
             if due and due<=now().isoformat():
                 try:
                     start()
                 except Failure:
                     pass
-    threading.Thread(target=timer,daemon=True).start()
-    yield
-    stop.set()
+    timer_thread=threading.Thread(target=timer,daemon=True)
+    timer_thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        timer_thread.join()
+        # Let a background sync finish writing before shutting down.
+        if getattr(app.state,'request_exit',None):
+            app.state.request_exit=None
+            await asyncio.to_thread(lock.acquire)
+            lock.release()
 
 
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
@@ -215,17 +348,222 @@ async def protect(request:Request,call_next):
 @app.get('/api/state')
 def status():
     with closing(connect()) as db:
-        return dict(state,last=db.execute("select max(at) from syncs where error=''").fetchone()[0])
+        return dict(state,**sync_status(db))
+
+
+def followup_rows(db):
+    return db.execute('''select f.*,coalesce(o.shop,m.shop) as shop,o.num,
+            coalesce(l.label,m.label) as shopify,i.shopify_id,m.k is not null as manual
+            from followups f left join orders o using(k) left join shopify_labels l using(k)
+            left join shopify_order_ids i using(k) left join manual_followups m using(k)
+            where o.k is not null or m.k is not null order by
+            case f.priority when 'High' then 0 when 'Normal' then 1 else 2 end,f.added,f.k''')
+
+
+def shopify_number(label):
+    return (label or '').strip().lstrip('#').strip().casefold()
 
 
 @app.get('/api/data')
 def data():
     with closing(connect()) as db, db:
         db.execute('begin')
-        cfg=settings(db)
-        return dict(cfg=cfg,shops=[dict(r) for r in db.execute('select * from stores')],
-            connected=credentials.available,storageWarning=credentials.warning,catalogWarning=catalog.status(db),orders=records(db,cfg),
-            last=db.execute("select max(at) from syncs where error=''").fetchone()[0],**state)
+        cfg=settings(db,calendar=True)
+        followups=[dict(r,ticket=bool(r['ticket'])) for r in followup_rows(db)
+                   if r['shop'] is None or r['shop'] in cfg['shops']]
+        by_key={f['k']:f for f in followups}
+        by_number={(f['shop'],shopify_number(f['shopify'])):f for f in followups if f['shopify']}
+        orders=records(db,cfg)
+        standalone=dict(db.execute('select k,ticket_date from order_tickets'))
+        for order in orders:
+            follow=by_key.get(order['k'])
+            if not follow and order['shopify']:
+                follow=by_number.get((order['shop'],shopify_number(order['shopify'])))
+            if follow:
+                order.update(followup_key=follow['k'],ticket=follow['ticket'],ticket_date=follow['ticket_date'])
+            elif order['k'] in standalone:
+                order.update(ticket=True,ticket_date=standalone[order['k']])
+        try:
+            startup=desktop.windows_startup()
+        except OSError:
+            startup='unavailable'
+        return dict(cfg=cfg,windowsStartup=startup,followups=followups,followupTickets=True,
+            shops=[dict(r) for r in db.execute('select * from stores')],
+            connected=credentials.available,storageWarning=credentials.warning,catalogWarning=catalog.status(db),orders=orders,
+            **sync_status(db,cfg),**state)
+
+
+def followup_order(db,key):
+    row=db.execute('select shop from orders where k=?',(key,)).fetchone()
+    if not row or row['shop'] not in settings(db)['shops']:
+        raise Failure('Order unavailable. Check your selected stores.')
+    return row['shop']
+
+
+@app.post('/api/followup-email')
+def followup_email(p:dict):
+    try:
+        key=p['k']
+        with closing(connect()) as db:
+            shop=followup_order(db,key)
+        order_id=quote(key.split('/',1)[1],safe='')
+        with client() as api:
+            order=fetch(api,f'shops/{shop}/orders/{order_id}.json')
+        return {'email':(order.get('address_to') or {}).get('email') or ''}
+    except (Failure,desktop.CredentialError,ValueError,KeyError,AttributeError):
+        return JSONResponse({'error':'Could not retrieve email. You can enter it manually.'},400)
+
+
+def ticket_today(db):
+    return now().astimezone(ZoneInfo(settings(db)['zone'])).date().isoformat()
+
+
+def submission_date(db,value):
+    if value is None:
+        return None
+    try:
+        stamp=date.fromisoformat(value).isoformat()
+    except (ValueError,TypeError):
+        raise Failure('Choose a valid ticket date.')
+    if stamp>ticket_today(db):
+        raise Failure('Choose today or an earlier ticket date.')
+    return stamp
+
+
+def set_followup_ticket(db,key,submitted,added=None,stamp=None):
+    row=db.execute('select added,ticket,ticket_date from followups where k=?',(key,)).fetchone()
+    if not row or (added is not None and row['added']!=added):
+        raise Failure('This follow-up is no longer available.')
+    if not submitted:
+        stamp=None
+    elif stamp is None:
+        stamp=row['ticket_date'] if row['ticket'] else ticket_today(db)
+    db.execute('update followups set ticket=?,ticket_date=? where k=?',(submitted,stamp,key))
+    return dict(ticket_date=stamp)
+
+
+def set_order_ticket(db,key,submitted,stamp=None):
+    if type(submitted) is not bool:
+        raise Failure('Choose whether a Printify ticket was submitted.')
+    shop=followup_order(db,key)
+    linked=db.execute('select label from shopify_labels where k=?',(key,)).fetchone()
+    number=shopify_number(linked[0]) if linked else ''
+    match=None
+    for row in followup_rows(db):
+        if row['k']==key:
+            match=key
+            break
+        if number and row['shop']==shop and number==shopify_number(row['shopify']):
+            match=row['k']
+    if match:
+        return set_followup_ticket(db,match,submitted,stamp=stamp)
+    elif submitted:
+        if stamp:
+            db.execute('insert or replace into order_tickets(k,ticket_date) values(?,?)',(key,stamp))
+        else:
+            db.execute('insert or ignore into order_tickets(k,ticket_date) values(?,?)',(key,ticket_today(db)))
+        return dict(ticket_date=db.execute('select ticket_date from order_tickets where k=?',(key,)).fetchone()[0])
+    else:
+        db.execute('delete from order_tickets where k=?',(key,))
+        return dict(ticket_date=None)
+
+
+def change_followup(db,p):
+    action=p['action']
+    creating=action=='add' and p.get('manual') is True
+    key='manual/'+uuid4().hex if creating else p.get('k','')
+    manual=creating or key.startswith('manual/')
+    if manual:
+        shops=settings(db)['shops']
+        if creating:
+            shop=p.get('shop')
+        else:
+            row=db.execute('select shop from manual_followups where k=?',(key,)).fetchone()
+            if not row or action=='add':
+                raise Failure('This follow-up is no longer available.')
+            shop=row['shop']
+        if (shop is not None and shop not in shops) or (creating and shops and shop is None):
+            raise Failure('Choose a selected store.')
+    else:
+        shop=followup_order(db,key)
+    if action=='resolve':
+        if db.execute('delete from followups where k=? and added=?',(key,p['added'])).rowcount and manual:
+            db.execute('delete from manual_followups where k=?',(key,))
+        return
+    if action=='ticket':
+        if type(p.get('ticket')) is not bool:
+            raise Failure('Choose whether a Printify ticket was submitted.')
+        return set_followup_ticket(db,key,p['ticket'],p['added'],submission_date(db,p.get('ticket_date')))
+    priority=p.get('priority','Normal')
+    if priority not in ('High','Normal','Low') or (action=='priority' and 'priority' not in p):
+        raise Failure('Choose High, Normal or Low priority.')
+    if action=='priority':
+        if not db.execute('update followups set priority=? where k=? and added=?',
+                          (priority,key,p['added'])).rowcount:
+            raise Failure('This follow-up is no longer available.')
+        return
+    customer,email,reason=(p.get(field,'').strip() for field in ('customer','email','reason'))
+    if not reason or len(reason)>4000:
+        raise Failure('Enter a reason of up to 4,000 characters.')
+    if len(customer)>250 or len(email)>320:
+        raise Failure('Check the length of the customer name and email.')
+    if manual:
+        label=p.get('shopify','').strip()
+        if label and not label.startswith('#'):
+            label='#'+label
+        if not customer or len(label)>100:
+            raise Failure('Enter a customer name and keep the optional order number under 101 characters.')
+    else:
+        linked=db.execute('select label from shopify_labels where k=?',(key,)).fetchone()
+        label=linked[0] if linked else ''
+    if 'ticket' in p and type(p['ticket']) is not bool:
+        raise Failure('Choose whether a Printify ticket was submitted.')
+    if action=='add' or manual:
+        number=shopify_number(label)
+        def identity(*values):
+            return tuple(' '.join(value.casefold().split()) for value in values)
+        for other in followup_rows(db):
+            if other['shop']!=shop or other['k']==key:
+                continue
+            if number and number==shopify_number(other['shopify']):
+                raise Failure('This order already has a follow-up. Edit it in Follow-Up Manager.')
+            if (manual and not number and other['manual'] and not other['shopify']
+                    and identity(customer,email,reason)==identity(other['customer'],other['email'],other['reason'])):
+                raise Failure('This follow-up already exists. Edit it in Follow-Up Manager.')
+    due=p.get('due','')
+    if due!='':
+        try:
+            due=date.fromisoformat(due).isoformat()
+        except (TypeError,ValueError):
+            raise Failure('Choose a valid follow-up date.')
+    if action=='add':
+        if not db.execute('insert or ignore into followups(k,customer,email,reason,added,priority,due) values(?,?,?,?,?,?,?)',
+                          (key,customer,email,reason,now().isoformat(),priority,due)).rowcount:
+            raise Failure('This order already has a follow-up.')
+    elif action=='edit':
+        if not db.execute('update followups set customer=?,email=?,reason=?,priority=coalesce(?,priority) where k=? and added=?',
+                          (customer,email,reason,p.get('priority'),key,p['added'])).rowcount:
+            raise Failure('This follow-up is no longer available.')
+        if 'due' in p:
+            db.execute('update followups set due=?,reminded=0 where k=? and due<>?',(due,key,due))
+    else:
+        raise Failure('Unknown follow-up action.')
+    # Transfer a previously marked order to its new follow-up.
+    transferred=[r for r in db.execute('''select t.k,t.ticket_date,l.label from order_tickets t
+        join orders o using(k) left join shopify_labels l using(k) where o.shop=?''',(shop,))
+        if r['k']==key or (shopify_number(label) and shopify_number(r['label'])==shopify_number(label))]
+    if transferred:
+        db.executemany('delete from order_tickets where k=?',[(r['k'],) for r in transferred])
+    if 'ticket' in p or transferred:
+        ticket=p.get('ticket',bool(transferred)) or (manual and bool(transferred))
+        stamp=submission_date(db,p.get('ticket_date')) if ticket else None
+        if transferred and ticket and not stamp:
+            stamp=min((r['ticket_date'] for r in transferred if r['ticket_date']),default=None)
+            db.execute('update followups set ticket=1,ticket_date=? where k=?',(stamp,key))
+        else:
+            set_followup_ticket(db,key,ticket,stamp=stamp)
+    if manual:
+        db.execute('insert or replace into manual_followups values(?,?,?)',(key,shop,label))
 
 
 def change(op,p):
@@ -237,6 +575,19 @@ def change(op,p):
         state.update(error='',next=None)
         return
     with closing(connect()) as db, db:
+        if op=='order-ticket':
+            return set_order_ticket(db,p['k'],p.get('ticket'),submission_date(db,p.get('ticket_date')))
+        if op=='followup-reminders':
+            if type(p.get('enabled')) is not bool:
+                raise Failure('Choose On or Off for follow-up reminders.')
+            row=db.execute('select value from settings').fetchone()
+            cfg=Settings.model_validate_json(row[0]) if row else Settings()
+            cfg.followup_reminders=p['enabled']
+            db.execute('delete from settings')
+            db.execute('insert into settings values(?)',(cfg.model_dump_json(),))
+            return
+        if op=='followup':
+            return change_followup(db,p)
         if op=='connect':
             token=p.get('token','').strip()
             with client(token) as api:
@@ -260,6 +611,9 @@ def change(op,p):
                     raise Failure('Choose both holiday dates.')
                 if cfg.holiday_end<cfg.holiday_start:
                     raise Failure('Holiday end must be on or after the start date.')
+                first,last=map(date.fromisoformat,(cfg.holiday_start,cfg.holiday_end))
+                if (last.year-1,last.month,last.day)>=(first.year,first.month,first.day):
+                    raise Failure('Choose a holiday range shorter than one year. It repeats annually.')
             for a in [cfg.normal,cfg.holiday]:
                 if len(a)!=5 or min(a)<1 or not (a[0]<a[1]<a[2] and a[3]<a[4]):
                     raise Failure('Use increasing positive thresholds within each group.')
@@ -267,6 +621,33 @@ def change(op,p):
                 raise Failure('Test connection to refresh shops.')
             db.execute('delete from settings')
             db.execute('insert into settings values(?)',(cfg.model_dump_json(),))
+            if 'windowsStartup' in p:
+                if type(p['windowsStartup']) is not bool:
+                    raise Failure('Choose whether to start POD Sentinel at sign-in.')
+                try:
+                    desktop.windows_startup(p['windowsStartup'])
+                except OSError:
+                    raise Failure('Could not update Windows startup. Check your permissions and application path.')
+        elif op=='delete-history':
+            entries=p.get('entries')
+            if p.get('confirm') is not True or not isinstance(entries,list) or not entries:
+                raise Failure('Select alerts and confirm permanent deletion.')
+            shops=settings(db)['shops']
+            instant=now().isoformat()
+            for entry in entries:
+                key,label,action=(entry.get(field) for field in ('k','label','action'))
+                if action not in ('dismiss','resolve','snooze'):
+                    raise Failure('Only saved alert decisions can be deleted.')
+                order=db.execute('select shop from orders where k=?',(key,)).fetchone()
+                if not order or order['shop'] not in shops:
+                    raise Failure('Order unavailable. Check your selected stores.')
+                # Forget the decision but keep the rule suppressed until an explicit rebuild.
+                changed=db.execute("""update actions set action='deleted',until=null
+                    where k=? and label=? and action=? and (until is null or until>?)""",
+                    (key,label,action,instant))
+                if not changed.rowcount:
+                    raise Failure('Alert history changed. Refresh and select the alerts again.')
+            return
         elif op=='rebuild':
             if p.get('confirm') is not True:
                 raise Failure('Confirm the alert reset first.')
@@ -282,6 +663,9 @@ def change(op,p):
             if action not in ('open','acknowledge','resolve','dismiss','snooze'):
                 raise Failure('Unknown alert action.')
             until=(now()+timedelta(days=1)).isoformat() if action=='snooze' else None
+            if db.execute("select 1 from actions where k=? and label=? and action='deleted'",
+                          (p['k'],p['label'])).fetchone():
+                raise Failure('This alert was permanently deleted.')
             db.execute('insert or replace into actions values(?,?,?,?)',(p['k'],p['label'],action,until))
             return
         elif op=='backup':
@@ -305,10 +689,17 @@ def command(op:str,p:dict):
     try:
         if op=='sync':
             start()
-        elif op=='action':
+        elif op=='exit':
+            shutdown=getattr(app.state,'request_exit',None)
+            if p.get('confirm') is not True or not shutdown:
+                raise Failure('Use the Exit button in the desktop launcher.')
+            app.state.stop_monitor.set()
+            shutdown()
+            return {'syncing':bool(state['progress'])}
+        elif op in ('action','followup','followup-reminders','delete-history','order-ticket'):
             # SQLite serializes short page writes. Never race a restore or deletion.
             with local_changes:
-                change(op,p)
+                return change(op,p) or {}
         else:
             if not lock.acquire(False):
                 raise Failure('Wait for the current operation to finish.')

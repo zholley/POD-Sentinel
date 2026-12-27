@@ -1,4 +1,4 @@
 @echo off
 cd /d "%~dp0"
-".venv\Scripts\python.exe" launch.py
+start "" ".venv\Scripts\pythonw.exe" launch.py
 if errorlevel 1 pause

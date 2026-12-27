@@ -1,6 +1,12 @@
 # POD Sentinel
 
-**Find problems before your customers do.**
+**Order Monitoring for Printify**
+
+*Find problems before your customers do.*
+
+**Built for POD merchants, by a POD merchant.**
+
+[User guide (PDF)](POD%20Sentinel%20User%20Guide.pdf) · [About POD Sentinel](POD%20Sentinel%20-%20About.pdf) · [What's new in 1.1.0](CHANGELOG.md)
 
 POD Sentinel monitors Printify orders and shows which ones need attention. Open the dashboard to see urgent orders, check why an order was flagged, and follow its tracking link. The app runs on your computer and uses the Printify API with read-only access.
 
@@ -22,7 +28,7 @@ Python is included. The installers are unsigned. Mac packages are also unnotariz
 
 If you downloaded this repository, see [Running from source](#running-from-source).
 
-The dashboard opens in your browser at [127.0.0.1:8765](http://127.0.0.1:8765/). Keep the console open for scheduled checks. Closing the browser leaves the monitor running. Press **Ctrl+C** in the console to stop it.
+The dashboard opens in your browser at [127.0.0.1:8765](http://127.0.0.1:8765/). The Windows launcher runs monitoring in the background without a persistent console. Closing the browser leaves the monitor running. Open POD Sentinel again using the same shortcut or launcher to return to the dashboard without starting another monitor. To stop monitoring, click the red power button in the header and choose **Exit**. Any active sync finishes before shutdown. If launched in a console, you can also press **Ctrl+C** there.
 
 ### Connect your Printify store
 
@@ -34,9 +40,11 @@ The dashboard opens in your browser at [127.0.0.1:8765](http://127.0.0.1:8765/).
 
 Each user needs their own token. Never put tokens in a GitHub issue, screenshot, or source file. Shopify order numbers appear when Printify supplies them. No Shopify app is required.
 
+After a successful sync, **Refresh** counts down for five minutes. Changing the selected stores or import window lets you refresh immediately. A failed sync does not start a new cooldown. If Printify asks the app to wait, the countdown honors that delay even after settings changes.
+
 ## Reading the dashboard
 
-The overview bar shows order counts. **Shipped** includes delivered orders, so the counts can overlap. **Immediate attention** lists only urgent orders. Open **All Issues** to see every active alert, search orders, or filter by date, provider, and status.
+The overview bar shows order counts. **Orders with issues** divides the distinct orders in All Issues by all imported orders in the selected window. Hover for the counts. **Shipped** includes delivered orders, so the counts can overlap. **Immediate attention** lists only urgent orders. Open **All Issues** to see every active alert, search orders, or filter by date, provider, and status.
 
 | Issue | What it means |
 | --- | --- |
@@ -49,11 +57,14 @@ The overview bar shows order counts. **Shipped** includes delivered orders, so t
 
 Click an order to review the issue, products, timestamps, and shipment links. **Acknowledge** keeps the alert visible. **Snooze** hides it for 24 hours. **Dismiss** and **Resolve** hide that specific alert. A more severe alert can still appear later. These actions only affect POD Sentinel.
 
+Restore dismissed or resolved alerts in **Alert History**. Select entries to permanently delete their history. Orders stay intact. Use **Help & User Guide** for searchable instructions.
+
 ### Monitoring and analytics
 
 - **Import window** defaults to 30 days. Orders are grouped by creation date in your saved time zone. Increase the window and refresh to review older orders. Shortening the window leaves stored records intact.
-- **Normal and Holiday profiles** let you set different thresholds. Select the first and last dates on the calendar, enable automatic switching, and save. Both dates are included. Normal thresholds resume the next day. The range does not repeat annually. **Reset** immediately clears the saved dates and turns off automatic switching. Your manual profile and thresholds stay unchanged.
-- **Provider Analytics** charts average production time by provider and order creation date. Each completed line item with both timestamps contributes one sample. Select a point to see its average and sample count. A provider without a published name appears as `Routed-Unknown (#ID)`.
+- **Follow-Up Manager** lets you set an optional follow-up date on a manual or order-linked entry. The Follow-up reminders switch saves immediately and defaults to on. With both reminders and desktop notifications enabled, POD Sentinel sends one reminder per due date in your configured time zone. Missed reminders are grouped when monitoring resumes. Change the date to reschedule or clear it to cancel. Due reminders stay in the header until dismissed in that browser or completed. Track packages, set priority, edit notes and record the Printify ticket submission date.
+- **Normal and Holiday profiles** let you set different thresholds. Select the first and last dates on the calendar, enable automatic switching, and save. Both dates are included. Normal thresholds resume the next day. The range repeats annually in your configured time zone and can cross New Year's Day. The calendar shows the current or next occurrence. February 29 falls on February 28 in non-leap years. **Reset** immediately clears the saved dates and turns off automatic switching. Your manual profile and thresholds stay unchanged.
+- **Provider Analytics** charts average production time by provider and order creation date. Each completed line item with both timestamps contributes one sample. Select a point to see its average and sample count. Provider totals cover all imported orders in the window. Shipping averages run from fulfillment to confirmed delivery. Total days include the time from order placement, including holds. Each delivered package counts once per matched provider when the required dates are available. A provider without a published name appears as `Routed-Unknown (#ID)`.
 - **CSV exports** include all matching rows across pages. Order exports exclude identifying fields by default. Review every export before sharing.
 
 ## Local data and privacy
@@ -69,7 +80,7 @@ The local dashboard has no separate login. Use it on a trusted computer. The SQL
 
 ## Troubleshooting
 
-- **Dashboard won't open** — Check that the console is running and only one instance is using port 8765.
+- **Dashboard won't open** — Open the launcher again and check that port 8765 is available to POD Sentinel.
 - **Orders are missing** — Check the selected store, import window, and token permissions. Refresh again after an interrupted sync.
 - **Provider details are missing** — Check the catalog and print provider permissions. The provider directory is cached for up to a day, and some IDs may remain unnamed.
 
