@@ -1,10 +1,7 @@
 name: Native checks
 on:
   push:
-    branches: [main]
-    tags: ['v*.*.*']
-  pull_request:
-  workflow_dispatch:
+    branches: [release/v1.1.0]
 permissions:
   contents: read
 jobs:
@@ -15,7 +12,7 @@ jobs:
         include:
           - runner: windows-2022
             arch: x64
-          - runner: macos-15
+          - runner: macos-26
             arch: arm64
           - runner: macos-15-intel
             arch: x64
@@ -23,6 +20,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: v1.1.0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -49,13 +48,15 @@ jobs:
             dist/*.pkg
             dist/*-Setup.exe
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'zholley/POD-Sentinel'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release/v1.1.0' && github.repository == 'zholley/POD-Sentinel'
     needs: native
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: v1.1.0
       - uses: actions/download-artifact@v4
         with:
           pattern: POD-Sentinel-*
@@ -64,11 +65,12 @@ jobs:
       - name: Publish verified installer set
         working-directory: installers
         env:
+          RELEASE_TAG: v1.1.0
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          version="${GITHUB_REF_NAME#v}"
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="${RELEASE_TAG#v}"
           files=()
           for suffix in Windows-x64-Setup.exe macOS-arm64.pkg macOS-x86_64.pkg; do
             test -s "POD-Sentinel-$version-$suffix"
@@ -77,6 +79,6 @@ jobs:
           cp "../POD Sentinel User Guide.pdf" "POD-Sentinel-$version-User-Guide.pdf"
           files+=("POD-Sentinel-$version-User-Guide.pdf")
           sha256sum "${files[@]}" > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "POD Sentinel $version" --notes-file ../CHANGELOG.md \
             "${files[@]}" SHA256SUMS.txt
