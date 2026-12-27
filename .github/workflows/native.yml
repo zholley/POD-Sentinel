@@ -5,17 +5,46 @@ on:
 permissions:
   contents: read
 jobs:
+  publish:
+    if: github.repository == 'zholley/POD-Sentinel'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v1.1.0
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52059474229
+          pattern: POD-Sentinel-*
+          merge-multiple: true
+          path: installers
+      - name: Publish verified Windows and Intel builds from the original tag run
+        working-directory: installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view v1.1.0 >/dev/null 2>&1; then exit 0; fi
+          cp "../POD Sentinel User Guide.pdf" POD-Sentinel-1.1.0-User-Guide.pdf
+          files=(POD-Sentinel-1.1.0-Windows-x64-Setup.exe POD-Sentinel-1.1.0-macOS-x86_64.pkg POD-Sentinel-1.1.0-User-Guide.pdf)
+          for f in "${files[@]}"; do test -s "$f"; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          echo '**Available for Windows x64 and Intel Mac.** The native Apple Silicon download is pending GitHub runner availability.' > ../notes.md
+          echo >> ../notes.md
+          cat ../CHANGELOG.md >> ../notes.md
+          gh release create v1.1.0 --verify-tag --title "POD Sentinel 1.1.0" --notes-file ../notes.md "${files[@]}" SHA256SUMS.txt
   native:
+    needs: publish
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: windows-2022
-            arch: x64
-          - runner: macos-26
+          - runner: macos-15
             arch: arm64
-          - runner: macos-15-intel
-            arch: x64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -29,29 +58,17 @@ jobs:
       - run: python -m pip install -r requirements.txt "pyinstaller>=6.12,<7"
       - run: python -m unittest -v
       - run: python packaging/build.py
-      - if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $app = Start-Process -FilePath ".\dist\POD Sentinel\POD Sentinel.exe" -ArgumentList '--self-test --test-credential' -Wait -PassThru -WindowStyle Hidden
-          if ($app.ExitCode -ne 0) { throw "Packaged credential test failed" }
-      - if: runner.os == 'macOS'
-        run: python packaging/macos.py
-      - if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q packaging\windows.iss
+      - run: python packaging/macos.py
       - uses: actions/upload-artifact@v4
         with:
-          name: POD-Sentinel-${{ runner.os }}-${{ matrix.arch }}
+          name: POD-Sentinel-macOS-arm64
           if-no-files-found: error
-          path: |
-            dist/*.pkg
-            dist/*-Setup.exe
-  release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/release/v1.1.0' && github.repository == 'zholley/POD-Sentinel'
+          path: dist/*.pkg
+  finish:
     needs: native
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v4
@@ -59,26 +76,23 @@ jobs:
           ref: v1.1.0
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: 52059474229
           pattern: POD-Sentinel-*
           merge-multiple: true
           path: installers
-      - name: Publish verified installer set
+      - uses: actions/download-artifact@v4
+        with:
+          name: POD-Sentinel-macOS-arm64
+          path: installers
+      - name: Add the native Apple Silicon installer
         working-directory: installers
         env:
-          RELEASE_TAG: v1.1.0
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          version="${RELEASE_TAG#v}"
-          files=()
-          for suffix in Windows-x64-Setup.exe macOS-arm64.pkg macOS-x86_64.pkg; do
-            test -s "POD-Sentinel-$version-$suffix"
-            files+=("POD-Sentinel-$version-$suffix")
-          done
-          cp "../POD Sentinel User Guide.pdf" "POD-Sentinel-$version-User-Guide.pdf"
-          files+=("POD-Sentinel-$version-User-Guide.pdf")
-          sha256sum "${files[@]}" > SHA256SUMS.txt
-          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "POD Sentinel $version" --notes-file ../CHANGELOG.md \
-            "${files[@]}" SHA256SUMS.txt
+          cp "../POD Sentinel User Guide.pdf" POD-Sentinel-1.1.0-User-Guide.pdf
+          test -s POD-Sentinel-1.1.0-macOS-arm64.pkg
+          sha256sum POD-Sentinel-1.1.0-{Windows-x64-Setup.exe,macOS-x86_64.pkg,macOS-arm64.pkg,User-Guide.pdf} > SHA256SUMS.txt
+          gh release upload v1.1.0 POD-Sentinel-1.1.0-macOS-arm64.pkg SHA256SUMS.txt --clobber
+          gh release edit v1.1.0 --notes-file ../CHANGELOG.md
