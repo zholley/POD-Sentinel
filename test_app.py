@@ -69,6 +69,50 @@ class Synthetic(unittest.TestCase):
         self.assertEqual((cfg['profile'],cfg['automatic']),('normal',False))
         self.assertEqual((cfg['shops'],cfg['shopify_handles'],cfg['company']),([],{},''))
 
+    def test_destination_thresholds(self):
+        for region in ('AK','Hawaii','US-PR','Guam','U.S. Virgin Islands','AS','Northern Mariana Islands'):
+            self.assertEqual(monitor.destination_group(dict(country='US',region=region)),'extended_us')
+        for country in ('PR','GU','VI','AS','MP','UM','Puerto Rico'):
+            self.assertEqual(monitor.destination_group(dict(country=country)),'extended_us')
+        self.assertEqual(monitor.destination_group(dict(country='IN',region='AS')),'international')
+        self.assertEqual(monitor.destination_group({}),'us')
+        old=dict(normal=[2,4,6,7,10],holiday=[3,5,8,9,11])
+        with closing(app.connect()) as db,db:
+            db.execute('insert into settings values(?)',(app.json.dumps(old),))
+            cfg=app.settings(db)
+            self.assertEqual(cfg['extended_us']['normal'],[2,4,6,11,16])
+            self.assertEqual(cfg['international']['holiday'],[3,5,8,19,25])
+            db.execute("insert into stores values(1,'Demo')")
+            for country,region in [('US','NY'),('US','AK'),('CA','ON')]:
+                order=dict(self.o,id=region,address_to=dict(country=country,region=region))
+                monitor.save(db,1,order,'2024-01-01')
+        cfg.update(shops=[1],zone='UTC',automatic=True,holiday_start='2026-01-07',holiday_end='2026-01-09')
+        cfg['extended_us']['normal']=[5,6,9,11,16]
+        cfg['international']['normal']=[6,7,8,17,24]
+        cfg['extended_us']['holiday']=[6,8,10,13,18]
+        cfg['international']['holiday']=[7,9,11,19,25]
+        app.change('settings',cfg)
+        with patch('app.now',return_value=monitor.datetime.fromisoformat('2025-01-06T00:00:00Z')):
+            rows={o['destination']:o for o in app.data()['orders']}
+        self.assertEqual({k:v['overdueDays'] for k,v in rows.items()},{'us':4,'extended_us':6,'international':7})
+        self.assertIn('Order age · overdue',rows['us']['alerts'])
+        self.assertIn('Order age · warning',rows['extended_us']['alerts'])
+        self.assertFalse(rows['international']['alerts'])
+        with patch('app.now',return_value=monitor.datetime.fromisoformat('2025-01-07T00:00:00Z')):
+            holiday=app.data()['orders']
+        self.assertEqual({o['destination']:o['overdueDays'] for o in holiday},{'us':5,'extended_us':8,'international':9})
+        for group,order in rows.items():
+            order.update(status='fulfilled',items=[],ships=[dict(delivered=None)],finish=order['created'])
+            for mode in ('normal','holiday'):
+                rules=(cfg if group=='us' else cfg[group])[mode]
+                for days,expected in [(rules[3]-1,[]),(rules[3],['Inferred · warning since fulfillment']),
+                                      (rules[4],['Inferred · extended since fulfillment'])]:
+                    when=monitor.datetime.fromisoformat(order['finish'])+app.timedelta(days=days)
+                    self.assertEqual(monitor.evaluate(order,dict(cfg,profile=mode),when.isoformat()),expected)
+        cfg['extended_us']['holiday']=[1,2,3,8,8]
+        with self.assertRaises(monitor.Failure):
+            app.change('settings',cfg)
+
     def test_holiday_calendar(self):
         cfg=dict(self.cfg,shops=[],automatic=True,zone='America/New_York',
                  holiday_start='2026-12-20',holiday_end='2027-01-02')
@@ -144,6 +188,16 @@ class Synthetic(unittest.TestCase):
             monitor.save(db,1,self.o,'')
             row=app.records(db,self.cfg)[0]
             self.assertEqual(row['alerts'],{'Confirmed · Shipping issue':'open'})
+            returned=dict(failed,status='shipment_return_to_sender')
+            self.o['line_items']=[returned,dict(returned,id='b')]
+            monitor.save(db,1,self.o,'')
+            self.assertEqual(app.records(db,self.cfg)[0]['alerts'],{'Confirmed · Return to sender':'open'})
+            self.o['line_items']=[returned,dict(failed,id='b')]
+            monitor.save(db,1,self.o,'')
+            self.assertEqual(app.records(db,self.cfg)[0]['alerts'],
+                             {'Confirmed · Return to sender':'open','Confirmed · Shipping issue':'open'})
+            monitor.save(db,1,dict(self.o,status='canceled'),'')
+            self.assertFalse(app.records(db,self.cfg)[0]['alerts'])
             self.o['line_items']=[dict(failed,status='fulfilled')]
             monitor.save(db,1,self.o,'')
             self.assertFalse(app.records(db,self.cfg)[0]['alerts'])
@@ -388,6 +442,63 @@ class Synthetic(unittest.TestCase):
                     self.assertEqual(response.status_code,200)
                     self.assertEqual(order()['alerts'][label],action)
 
+    def test_first_delivery_estimate(self):
+        item=dict(self.o['line_items'][0],id='item1')
+        with closing(app.connect()) as db,db:
+            db.execute("insert into stores values(1,'Synthetic')")
+            monitor.save(db,1,dict(self.o,line_items=[item]),'')
+        app.change('settings',self.cfg)
+        key='1/synthetic'
+        result=dict(line_items=[dict(item,estimated_delivery_at='2026-12-01T00:00:00.000Z')])
+        with patch('app.client'),patch('app.fetch',return_value=result) as fetch:
+            self.assertEqual(app.delivery_estimate({'k':'2/synthetic'}).status_code,400)
+            for _ in range(2):
+                self.assertEqual(app.delivery_estimate({'k':key}),dict(estimates={'item1':'2026-12-01'}))
+            fetch.assert_called_once()
+        app.store_details(key,dict(line_items=[dict(item,estimated_delivery_at='2026-12-12T00:00:00Z')]))
+        with closing(app.connect()) as db,db:
+            monitor.save(db,1,dict(self.o,line_items=[item]),'')
+        self.assertEqual(app.data()['orders'][0]['items'][0]['estimate'],'2026-12-01')
+
+    def test_important_followup(self):
+        app.change('followup',dict(action='add',manual=True,customer='Sample',reason='Call',priority='Low'))
+        row,=app.data()['followups']
+        self.assertFalse(row['important'])
+        app.change('followup',dict(row,action='important',important=True))
+        app.init()
+        self.assertEqual(app.data()['followups'],[dict(row,important=True)])
+        with self.assertRaises(monitor.Failure):
+            app.change('followup',dict(row,action='important',added='stale'))
+        app.change('followup',dict(row,action='edit',important=False))
+        self.assertEqual(app.data()['followups'],[row])
+
+    def test_manual_order_numbers(self):
+        with closing(app.connect()) as db,db:
+            db.execute("insert into stores values(1,'Synthetic')")
+            monitor.save(db,1,dict(self.o,app_order_id='123.45',metadata={'shop_order_label':'#72','shop_order_id':'7200'}),'','shopify')
+            monitor.save(db,1,dict(self.o,id='other',app_order_id='123.46'),'')
+        app.change('settings',self.cfg)
+        manual=dict(action='add',manual=True,shop=1,customer='Sample',reason='Check')
+        for numbers in [dict(num='#123.45'),dict(shopify='72')]:
+            app.change('followup',dict(manual,**numbers))
+            row,=app.data()['followups']
+            self.assertEqual((row['num'],row['shopify']),('123.45','#72'))
+            with self.assertRaises(monitor.Failure):
+                app.change('followup',dict(manual,num='123.45'))
+            app.change('followup',dict(row,action='resolve'))
+        with self.assertRaises(monitor.Failure):
+            app.change('followup',dict(manual,num='123.45',shopify='73'))
+        app.change('followup',dict(manual,num='123.46'))
+        app.change('order-ticket',dict(k='1/other',ticket=True))
+        data=app.data()
+        row,=data['followups']
+        self.assertTrue(row['ticket'])
+        self.assertEqual(next(o for o in data['orders'] if o['k']=='1/other')['followup_key'],row['k'])
+        with self.assertRaises(monitor.Failure):
+            app.change('followup',dict(action='add',k='1/other',reason='Duplicate'))
+        app.change('followup',dict(row,action='edit',num='999.123'))
+        self.assertEqual(app.data()['followups'][0]['num'],'999.123')
+
     def test_manual_followup_without_order(self):
         p=dict(action='add',manual=True,customer='Sample',reason='Send details')
         with self.assertRaises(monitor.Failure):
@@ -415,6 +526,21 @@ class Synthetic(unittest.TestCase):
         app.change('followup',dict(second,action='resolve'))
         self.assertEqual(app.data()['followups'],[row])
         self.assertFalse(app.data()['orders'])
+
+    @patch('desktop.notify_followups',return_value=True)
+    def test_clear_due_reminder(self,notify):
+        app.change('followup',dict(action='add',manual=True,customer='Demo',reason='Check',due='2020-01-01'))
+        row,=app.data()['followups']
+        app.change('followup',dict(row,action='clear-reminder'))
+        app.remind_followups()
+        notify.assert_not_called()
+        self.assertEqual(app.data()['followups'],[dict(row,reminderCleared=True,reminded=2)])
+        app.change('followup',dict(row,action='edit',due='2020-01-02'))
+        with self.assertRaises(monitor.Failure):
+            app.change('followup',dict(row,action='clear-reminder'))
+        app.remind_followups()
+        notify.assert_called_once()
+        self.assertFalse(app.data()['followups'][0]['reminderCleared'])
 
     @patch('desktop.notify_followups',return_value=True)
     def test_followup_reminders(self,notify):

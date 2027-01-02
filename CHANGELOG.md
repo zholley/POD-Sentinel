@@ -1,13 +1,9 @@
-# POD Sentinel 1.1.0
+# POD Sentinel 1.2.0
 
-- Manage customer follow-ups with notes, priorities, tracking links, due dates and Printify support ticket dates.
-- Receive desktop notifications and persistent header reminders. On Windows, reopen from the system tray and optionally start at sign-in.
-- Review issue counts and the percentage of affected orders. Search across the import window, restore alerts and open connected orders.
-- Compare production, shipping and total delivery times. Total days include holds before production.
-- Schedule annual Holiday profiles, use the searchable guide and return to the same page after refreshing.
-- Windows now displays POD Sentinel in Task Manager and checks for running copies before updates and removal.
-
-## Upgrading
+- Hover over Estimated Completion Time to see average processing, production and shipping times for stages completed in the selected window.
+- Set separate production and shipping limits for US, extended US and international destinations. One Holiday schedule applies to all three groups.
+- Find matching orders by Shopify or Printify number in Follow-Up Manager, flag important entries and clear reminders without completing the follow-up.
+- Review available delivery estimates, days past due and reported returns to sender.
 
 Exit the running app before installing. Use Settings → Local storage → Create snapshot for a backup. Existing local settings, credentials, orders and alert decisions are reused. Installers are unsigned and macOS packages are not notarized.
 

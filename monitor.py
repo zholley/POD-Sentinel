@@ -83,6 +83,45 @@ def pages(client,shop):
         page+=1
 
 
+US_TERRITORIES={
+    'PR','PRI','PUERTORICO','GU','GUM','GUAM','VI','VIR','USVIRGINISLANDS',
+    'VIRGINISLANDSUS','UNITEDSTATESVIRGINISLANDS','USVI','AS','ASM','AMERICANSAMOA',
+    'MP','MNP','CNMI','NORTHERNMARIANAISLANDS','COMMONWEALTHOFTHENORTHERNMARIANAISLANDS',
+    'UM','UMI','USMINOROUTLYINGISLANDS','UNITEDSTATESMINOROUTLYINGISLANDS',
+}
+
+
+def destination_group(address):
+    """Keep only a threshold group, never the delivery address."""
+    def code(field):
+        return ''.join(ch for ch in str(address.get(field) or '').upper() if ch.isalnum())
+    country=code('country')
+    region=code('region')
+    if country in US_TERRITORIES:
+        return 'extended_us'
+    if country and country not in ('US','USA','UNITEDSTATES','UNITEDSTATESOFAMERICA'):
+        return 'international'
+    if len(region)==4 and region.startswith('US'):
+        region=region[2:]
+    if region in US_TERRITORIES or region in ('AK','ALASKA','HI','HAWAII','VIRGINISLANDS'):
+        return 'extended_us'
+    return 'us'
+
+
+def cache_estimates(db,key,items):
+    for index,item in enumerate(items):
+        raw=item.get('estimated_delivery_at')
+        if not raw:
+            continue
+        try:
+            # Printify's midnight UTC value represents a date, not a local instant.
+            due=stamp(raw)[:10]
+        except (ValueError,TypeError,OverflowError):
+            continue
+        ref=str(item.get('id') or f'index:{index}')
+        db.execute('insert or ignore into delivery_estimates values(?,?,?)',(key,ref,due))
+
+
 def save(db,shop,o,cutoff,channel=None):
     key=f"{shop}/{o['id']}"
     status=o['status']
@@ -95,6 +134,7 @@ def save(db,shop,o,cutoff,channel=None):
     if not old or old[0]!=status:
         db.execute('insert into history values(?,?,?)',(key,status,now().isoformat()))
     customer=o.get('address_to') or {}
+    db.execute('insert or replace into order_destinations values(?,?)',(key,destination_group(customer)))
     db.execute('insert or replace into orders values(?,?,?,?,?,?,?,?)',
         (key,shop,o.get('app_order_id') or o['id'],' '.join(customer.get(x) or '' for x in ('first_name','last_name')).strip(),
          status,created,stamp(o.get('sent_to_production_at')),stamp(o.get('fulfilled_at'))))
@@ -111,6 +151,7 @@ def save(db,shop,o,cutoff,channel=None):
         db.execute('delete from shopify_labels where k=?',(key,))
     db.execute('delete from items where k=?',(key,))
     db.execute('delete from shipments where k=?',(key,))
+    cache_estimates(db,key,o.get('line_items') or [])
     for i in o.get('line_items') or []:
         provider=str(i.get('print_provider_id') or '')
         db.execute('insert or ignore into providers values(?)',(provider,))
@@ -123,7 +164,10 @@ def save(db,shop,o,cutoff,channel=None):
 
 
 def evaluate(o,cfg,t):
-    rules=cfg[cfg['profile']]
+    group=o.get('destination')
+    profiles=cfg.get(group) if group in ('extended_us','international') else None
+    rules=(profiles or cfg)[cfg['profile']]
+    o['overdueDays']=rules[1]
     def within_history(start):
         return age(start,t,{**cfg,'business':False}) <= cfg['history']
     items=o['items']
@@ -140,6 +184,8 @@ def evaluate(o,cfg,t):
              fallback=prod and not start,active=not closed and not delivered,
              waiting=status in ('pending','on-hold','sending-to-production','payment-not-received','cost-calculation'))
     alerts=[]
+    if not closed and any(i['status']=='shipment_return_to_sender' for i in items):
+        alerts.append('Confirmed · Return to sender')
     if not closed and any(i['status']=='shipment_failure' for i in items):
         alerts.append('Confirmed · Shipping issue')
     if status in ('has-issues','unfulfillable','source-check-failed','payment-not-received'):

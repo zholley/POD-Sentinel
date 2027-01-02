@@ -6,9 +6,11 @@
 
 **Built for POD merchants, by a POD merchant.**
 
-[User guide (PDF)](POD%20Sentinel%20User%20Guide.pdf) · [About POD Sentinel](POD%20Sentinel%20-%20About.pdf) · [What's new in 1.1.0](CHANGELOG.md)
+[User guide (PDF)](POD%20Sentinel%20User%20Guide.pdf) · [About POD Sentinel](POD%20Sentinel%20-%20About.pdf) · [What's new in 1.2.0](CHANGELOG.md)
 
 POD Sentinel monitors Printify orders and shows which ones need attention. Open the dashboard to see urgent orders, check why an order was flagged, and follow its tracking link. The app runs on your computer and uses the Printify API with read-only access.
+
+Hover over **Estimated Completion Time** for recent processing, production and shipping averages. In Settings, adjust production and shipping thresholds separately for US, extended US and international destinations.
 
 ## Download POD Sentinel
 

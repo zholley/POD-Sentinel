@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import Literal
-from monitor import now, fetch, pages, save, evaluate, Failure
+from monitor import now, fetch, pages, save, evaluate, Failure, cache_estimates
 
 root=desktop.data_dir()
 database=root/'orders.sqlite'
@@ -29,6 +29,11 @@ state=dict(progress='',error='',next=None)
 REFRESH_DELAY=timedelta(minutes=5)
 
 
+class DestinationThresholds(BaseModel):
+    normal:list[int]
+    holiday:list[int]
+
+
 class Settings(BaseModel):
     shops:list[int]=[]
     shopify_handles:dict[str,str]={}
@@ -36,6 +41,8 @@ class Settings(BaseModel):
     history:int=Field(30,ge=1,le=36500)
     normal:list[int]=[4,5,7,8,10]
     holiday:list[int]=[6,7,8,10,12]
+    extended_us:DestinationThresholds|None=None
+    international:DestinationThresholds|None=None
     profile:Literal['normal','holiday']='normal'
     automatic:bool=False
     holiday_start:str='2026-11-20'
@@ -47,6 +54,19 @@ class Settings(BaseModel):
     theme:str='light'
     notifications:bool=True
     followup_reminders:bool=True
+
+    def model_post_init(self, context):
+        # Seed older installations from their saved US profiles, then save independently.
+        for key,warning,extended in [('extended_us',4,6),('international',10,14)]:
+            if getattr(self,key) is None:
+                profiles={}
+                for mode in ('normal','holiday'):
+                    days=getattr(self,mode).copy()
+                    if len(days)==5:
+                        days[3]+=warning
+                        days[4]+=extended
+                    profiles[mode]=days
+                setattr(self,key,DestinationThresholds(**profiles))
 
 
 def connect():
@@ -83,12 +103,17 @@ def init():
 
 
 def ensure_labels(db):
+    db.execute('create table if not exists delivery_estimates(k text,item text,due text,primary key(k,item))')
+    db.execute('create table if not exists estimate_checks(k text primary key,checked text)')
+    db.execute('create table if not exists order_destinations(k text primary key,destination text not null)')
     db.execute('create table if not exists sync_limits(name text primary key,value text)')
     catalog.initialize(db)
     db.execute('''create table if not exists followups(
         k text primary key,customer text not null,email text not null,
         reason text not null,added text not null)''')
     columns={r[1] for r in db.execute('pragma table_info(followups)')}
+    if 'important' not in columns:
+        db.execute('alter table followups add column important integer not null default 0')
     if 'priority' not in columns:
         db.execute("alter table followups add column priority text not null default 'Normal' check(priority in ('High','Normal','Low'))")
     if 'due' not in columns:
@@ -103,6 +128,7 @@ def ensure_labels(db):
     if 'ticket_date' not in {r[1] for r in db.execute('pragma table_info(order_tickets)')}:
         db.execute('alter table order_tickets add column ticket_date text')
     db.execute('create table if not exists manual_followups(k text primary key,shop integer,label text)')
+    db.execute('create table if not exists manual_printify(k text primary key,num text not null)')
     db.execute('create table if not exists shopify_labels(k text primary key,label text)')
     db.execute('create table if not exists shopify_order_ids(k text primary key,shopify_id text)')
 
@@ -146,7 +172,7 @@ def client(token=''):
         if not token:
             raise Failure('Connect in Settings first.')
     return httpx.Client(base_url='https://api.printify.com/v1/',timeout=25,trust_env=False,
-        headers={'Authorization':'Bearer '+token,'User-Agent':'POD Sentinel/1.1.0'})
+        headers={'Authorization':'Bearer '+token,'User-Agent':'POD Sentinel/1.2.0'})
 
 
 def records(db,cfg,write=False):
@@ -155,6 +181,7 @@ def records(db,cfg,write=False):
     actions={}
     for key,label,action,until in db.execute('select k,label,action,until from actions where until is null or until>?',(t,)):
         actions.setdefault(key,{})[label]=action
+    estimates={(r[0],r[1]):r[2] for r in db.execute('select k,item,due from delivery_estimates')}
     children={}
     for table in ('items','shipments'):
         groups={}
@@ -166,7 +193,8 @@ def records(db,cfg,write=False):
         for child in db.execute(query):
             groups.setdefault(child['k'],[]).append(dict(child))
         children[table]=groups
-    for row in db.execute('''select orders.*,label as shopify,shopify_id from orders
+    for row in db.execute('''select orders.*,label as shopify,shopify_id,destination from orders
+                             left join order_destinations using(k)
                              left join shopify_labels using(k) left join shopify_order_ids using(k)
                              order by created desc'''):
         o=dict(row)
@@ -175,6 +203,8 @@ def records(db,cfg,write=False):
         k=o['k']
         for key,table in [('items','items'),('ships','shipments')]:
             o[key]=children[table].get(k,[])
+        for index,item in enumerate(o['items']):
+            item['estimate']=estimates.get((k,str(item['id'] or f'index:{index}')))
         labels=evaluate(o,cfg,t)
         if write:
             db.execute('delete from alerts where k=?',(k,))
@@ -288,7 +318,7 @@ def remind_followups():
             and f.due!='' and f.due<=? and f.reminded=0''',(today,))
             if r['shop'] is None or r['shop'] in cfg['shops']]
         if pending and desktop.notify_followups(len(pending),getattr(app.state,'tray',None)):
-            db.executemany('update followups set reminded=1 where k=?',pending)
+            db.executemany('update followups set reminded=1 where k=? and reminded=0',pending)
 
 
 @asynccontextmanager
@@ -352,16 +382,17 @@ def status():
 
 
 def followup_rows(db):
-    return db.execute('''select f.*,coalesce(o.shop,m.shop) as shop,o.num,
+    return db.execute('''select f.*,coalesce(o.shop,m.shop) as shop,coalesce(o.num,p.num) as num,
             coalesce(l.label,m.label) as shopify,i.shopify_id,m.k is not null as manual
             from followups f left join orders o using(k) left join shopify_labels l using(k)
             left join shopify_order_ids i using(k) left join manual_followups m using(k)
+            left join manual_printify p using(k)
             where o.k is not null or m.k is not null order by
             case f.priority when 'High' then 0 when 'Normal' then 1 else 2 end,f.added,f.k''')
 
 
 def shopify_number(label):
-    return (label or '').strip().lstrip('#').strip().casefold()
+    return str(label or '').strip().lstrip('#').strip().casefold()
 
 
 @app.get('/api/data')
@@ -369,14 +400,18 @@ def data():
     with closing(connect()) as db, db:
         db.execute('begin')
         cfg=settings(db,calendar=True)
-        followups=[dict(r,ticket=bool(r['ticket'])) for r in followup_rows(db)
+        followups=[dict(r,ticket=bool(r['ticket']),important=bool(r['important']),
+                        reminderCleared=r['reminded']==2) for r in followup_rows(db)
                    if r['shop'] is None or r['shop'] in cfg['shops']]
         by_key={f['k']:f for f in followups}
         by_number={(f['shop'],shopify_number(f['shopify'])):f for f in followups if f['shopify']}
+        by_printify={(f['shop'],shopify_number(f['num'])):f for f in followups if f['num']}
         orders=records(db,cfg)
         standalone=dict(db.execute('select k,ticket_date from order_tickets'))
         for order in orders:
             follow=by_key.get(order['k'])
+            if not follow and order['num']:
+                follow=by_printify.get((order['shop'],shopify_number(order['num'])))
             if not follow and order['shopify']:
                 follow=by_number.get((order['shop'],shopify_number(order['shopify'])))
             if follow:
@@ -400,6 +435,43 @@ def followup_order(db,key):
     return row['shop']
 
 
+estimate_lock=threading.Lock()
+
+
+def store_details(key,order):
+    if not isinstance(order,dict) or 'line_items' not in order:
+        return
+    with closing(connect()) as db,db:
+        cache_estimates(db,key,order.get('line_items') or [])
+        db.execute('insert or replace into estimate_checks values(?,?)',(key,now().isoformat()))
+
+
+@app.post('/api/delivery-estimate')
+def delivery_estimate(p:dict):
+    key=p.get('k')
+    try:
+        with estimate_lock,closing(connect()) as db:
+            shop=followup_order(db,key)
+            last=db.execute('select checked from estimate_checks where k=?',(key,)).fetchone()
+            if not last or datetime.fromisoformat(last[0])<=now()-timedelta(hours=12):
+                retry=db.execute("select value from sync_limits where name='retry'").fetchone()
+                if retry and datetime.fromisoformat(retry[0])>now():
+                    raise Failure('Retry later.')
+                order_id=quote(key.split('/',1)[1],safe='')
+                with client() as api:
+                    try:
+                        order=fetch(api,f'shops/{shop}/orders/{order_id}.json')
+                    finally:
+                        until=getattr(api,'retry_at',None)
+                        if isinstance(until,datetime):
+                            with db:
+                                db.execute("insert or replace into sync_limits values('retry',?)",(until.isoformat(),))
+                store_details(key,order)
+            return dict(estimates=dict(db.execute('select item,due from delivery_estimates where k=?',(key,))))
+    except (Failure,desktop.CredentialError,ValueError,KeyError,AttributeError):
+        return JSONResponse({'error':'Estimate unavailable.'},400)
+
+
 @app.post('/api/followup-email')
 def followup_email(p:dict):
     try:
@@ -409,6 +481,7 @@ def followup_email(p:dict):
         order_id=quote(key.split('/',1)[1],safe='')
         with client() as api:
             order=fetch(api,f'shops/{shop}/orders/{order_id}.json')
+        store_details(key,order)
         return {'email':(order.get('address_to') or {}).get('email') or ''}
     except (Failure,desktop.CredentialError,ValueError,KeyError,AttributeError):
         return JSONResponse({'error':'Could not retrieve email. You can enter it manually.'},400)
@@ -446,14 +519,16 @@ def set_order_ticket(db,key,submitted,stamp=None):
     if type(submitted) is not bool:
         raise Failure('Choose whether a Printify ticket was submitted.')
     shop=followup_order(db,key)
-    linked=db.execute('select label from shopify_labels where k=?',(key,)).fetchone()
-    number=shopify_number(linked[0]) if linked else ''
+    linked=db.execute('select num,label from orders left join shopify_labels using(k) where k=?',(key,)).fetchone()
+    number=shopify_number(linked['label'])
+    printify=shopify_number(linked['num'])
     match=None
     for row in followup_rows(db):
         if row['k']==key:
             match=key
             break
-        if number and row['shop']==shop and number==shopify_number(row['shopify']):
+        if row['shop']==shop and ((number and number==shopify_number(row['shopify'])) or
+                                  (printify and printify==shopify_number(row['num']))):
             match=row['k']
     if match:
         return set_followup_ticket(db,match,submitted,stamp=stamp)
@@ -486,14 +561,29 @@ def change_followup(db,p):
             raise Failure('Choose a selected store.')
     else:
         shop=followup_order(db,key)
+    if action=='clear-reminder':
+        # 0 pending, 1 desktop notification sent, 2 explicitly cleared until rescheduled.
+        if not db.execute("""update followups set reminded=2
+                where k=? and added=? and due=? and due!='' and due<=?""",
+                (key,p['added'],p['due'],ticket_today(db))).rowcount:
+            raise Failure('The follow-up date changed. Refresh the list and try again.')
+        return
     if action=='resolve':
         if db.execute('delete from followups where k=? and added=?',(key,p['added'])).rowcount and manual:
             db.execute('delete from manual_followups where k=?',(key,))
+            db.execute('delete from manual_printify where k=?',(key,))
         return
     if action=='ticket':
         if type(p.get('ticket')) is not bool:
             raise Failure('Choose whether a Printify ticket was submitted.')
         return set_followup_ticket(db,key,p['ticket'],p['added'],submission_date(db,p.get('ticket_date')))
+    if ('important' in p or action=='important') and type(p.get('important')) is not bool:
+        raise Failure('Choose whether the follow-up is important.')
+    if action=='important':
+        if not db.execute('update followups set important=? where k=? and added=?',
+                          (p['important'],key,p['added'])).rowcount:
+            raise Failure('This follow-up is no longer available.')
+        return
     priority=p.get('priority','Normal')
     if priority not in ('High','Normal','Low') or (action=='priority' and 'priority' not in p):
         raise Failure('Choose High, Normal or Low priority.')
@@ -509,11 +599,26 @@ def change_followup(db,p):
         raise Failure('Check the length of the customer name and email.')
     if manual:
         label=p.get('shopify','').strip()
+        num=str(p.get('num') or '').strip().lstrip('#').strip()
         if label and not label.startswith('#'):
             label='#'+label
-        if not customer or len(label)>100:
-            raise Failure('Enter a customer name and keep the optional order number under 101 characters.')
+        if not customer or max(len(label),len(num))>100:
+            raise Failure('Enter a customer name and keep each optional order number under 101 characters.')
+        if shop is not None and (num or label):
+            candidates=db.execute('select num,label from orders left join shopify_labels using(k) where shop=?',(shop,))
+            matches=[r for r in candidates if (num and shopify_number(num)==shopify_number(r['num']))
+                     or (label and shopify_number(label)==shopify_number(r['label']))]
+            if matches:
+                pairs=[r for r in matches if (not num or shopify_number(num)==shopify_number(r['num']))
+                       and (not label or not r['label'] or shopify_number(label)==shopify_number(r['label']))]
+                if not pairs:
+                    raise Failure('These numbers do not match the same order in this store.')
+                if len(pairs)==1:
+                    num=num or pairs[0]['num']
+                    if not label and pairs[0]['label']:
+                        label='#'+pairs[0]['label'].lstrip('#')
     else:
+        num=db.execute('select num from orders where k=?',(key,)).fetchone()[0]
         linked=db.execute('select label from shopify_labels where k=?',(key,)).fetchone()
         label=linked[0] if linked else ''
     if 'ticket' in p and type(p['ticket']) is not bool:
@@ -525,9 +630,10 @@ def change_followup(db,p):
         for other in followup_rows(db):
             if other['shop']!=shop or other['k']==key:
                 continue
-            if number and number==shopify_number(other['shopify']):
+            if ((number and number==shopify_number(other['shopify'])) or
+                    (num and shopify_number(num)==shopify_number(other['num']))):
                 raise Failure('This order already has a follow-up. Edit it in Follow-Up Manager.')
-            if (manual and not number and other['manual'] and not other['shopify']
+            if (manual and not number and not num and other['manual'] and not other['shopify'] and not other['num']
                     and identity(customer,email,reason)==identity(other['customer'],other['email'],other['reason'])):
                 raise Failure('This follow-up already exists. Edit it in Follow-Up Manager.')
     due=p.get('due','')
@@ -548,10 +654,13 @@ def change_followup(db,p):
             db.execute('update followups set due=?,reminded=0 where k=? and due<>?',(due,key,due))
     else:
         raise Failure('Unknown follow-up action.')
+    if 'important' in p:
+        db.execute('update followups set important=? where k=?',(p['important'],key))
     # Transfer a previously marked order to its new follow-up.
-    transferred=[r for r in db.execute('''select t.k,t.ticket_date,l.label from order_tickets t
+    transferred=[r for r in db.execute('''select t.k,t.ticket_date,l.label,o.num from order_tickets t
         join orders o using(k) left join shopify_labels l using(k) where o.shop=?''',(shop,))
-        if r['k']==key or (shopify_number(label) and shopify_number(r['label'])==shopify_number(label))]
+        if r['k']==key or (shopify_number(label) and shopify_number(r['label'])==shopify_number(label))
+        or (num and shopify_number(num)==shopify_number(r['num']))]
     if transferred:
         db.executemany('delete from order_tickets where k=?',[(r['k'],) for r in transferred])
     if 'ticket' in p or transferred:
@@ -564,6 +673,10 @@ def change_followup(db,p):
             set_followup_ticket(db,key,ticket,stamp=stamp)
     if manual:
         db.execute('insert or replace into manual_followups values(?,?,?)',(key,shop,label))
+        if num:
+            db.execute('insert or replace into manual_printify values(?,?)',(key,num))
+        else:
+            db.execute('delete from manual_printify where k=?',(key,))
 
 
 def change(op,p):
@@ -614,9 +727,11 @@ def change(op,p):
                 first,last=map(date.fromisoformat,(cfg.holiday_start,cfg.holiday_end))
                 if (last.year-1,last.month,last.day)>=(first.year,first.month,first.day):
                     raise Failure('Choose a holiday range shorter than one year. It repeats annually.')
-            for a in [cfg.normal,cfg.holiday]:
-                if len(a)!=5 or min(a)<1 or not (a[0]<a[1]<a[2] and a[3]<a[4]):
-                    raise Failure('Use increasing positive thresholds within each group.')
+            for name,group in [('US',cfg),('Extended Transit US',cfg.extended_us),('International',cfg.international)]:
+                for mode in ('normal','holiday'):
+                    a=getattr(group,mode)
+                    if len(a)!=5 or min(a)<1 or not (a[0]<a[1]<a[2] and a[3]<a[4]):
+                        raise Failure(f'{name} ({mode}): use increasing positive thresholds within each group.')
             if not set(cfg.shops)<=set(r[0] for r in db.execute('select id from stores')):
                 raise Failure('Test connection to refresh shops.')
             db.execute('delete from settings')

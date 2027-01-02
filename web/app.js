@@ -107,6 +107,7 @@ const dismissedDue=new Set()
 const duePrefix='pod-sentinel.followup.'
 function dueKey(row){return duePrefix+JSON.stringify([row.k,row.added,row.due])}
 function isDismissed(row){
+ if(row.reminderCleared)return true
  const key=dueKey(row)
  if(dismissedDue.has(key))return true
  try{return localStorage.getItem(key)==='1'}catch{return false}
@@ -146,7 +147,7 @@ async function load(keepSettings=false){
  return {...o,store:D.shops.find(s=>s.id===o.shop)?.title||o.shop,
  product:list(o.items,'title').join(', '),qty:o.items.reduce((s,i)=>s+i.qty,0),
  provider:list(o.items,'provider').map(provider=>providerLabel({provider})).join(', '),carrier:list(o.ships,'carrier').join(', '),
- tracking:list(o.ships,'number').join(', '),level,attention:!!level,shippingIssue:['open','acknowledge'].includes(o.alerts['Confirmed · Shipping issue']),shippingWarning:labels.some(l=>l.startsWith('Inferred ·')&&['open','acknowledge'].includes(o.alerts[l])),
+ tracking:list(o.ships,'number').join(', '),level,attention:!!level,shippingIssue:['Confirmed · Shipping issue','Confirmed · Return to sender'].some(l=>['open','acknowledge'].includes(o.alerts[l])),shippingWarning:labels.some(l=>l.startsWith('Inferred ·')&&['open','acknowledge'].includes(o.alerts[l])),
  alert:labels.map(l=>l+' ('+o.alerts[l]+')').join(', ')}
  })
  issueCounts=Object.fromEntries(Object.entries(issueFilters).map(([id,match])=>[id,orders.filter(match).length]))
@@ -183,20 +184,29 @@ const guideTopics=[
   'Keep your token private. POD Sentinel stores it in Windows Credential Manager or macOS Keychain.'],
  ['Understanding the Dashboard',
   'The top bar summarizes orders in your import window. Counts can overlap because Shipped includes delivered orders. Orders with issues shows the share of all imported orders in the window with an active issue. Select an issue card to see the orders behind its count.',
+  'Estimated Completion Time adds three averages. Processing runs from order placement to production start, production runs to fulfillment, and shipping runs from fulfillment to final confirmed delivery. Hover over the estimate to see each average and its order count.',
+  'Each stage counts if it finished during the selected period, even if it began earlier. Times include weekends. A dash means a stage has no data. Ongoing delays only affect the estimate once that stage finishes.',
   'Immediate attention shows urgent issues. For a wider search, open All Issues and enter an order number in Find orders. This includes orders without issues in the import window. Clear the search to return to active issues.'],
  ['Managing Alerts',
   'Click an order row to see the issue and affected items. Acknowledge keeps the alert visible and marks it as reviewed. Snooze hides it for 24 hours.',
   'Dismiss an alert you can ignore. Resolve one you have handled. Use Undo right away or open Alert History and select Restore. The issue returns to All Issues if it still applies.',
   'Permanently Delete removes selected history entries. You cannot restore them individually afterward. Rebuilding alerts can flag the same orders again. These actions leave Printify orders unchanged.'],
+ ['Estimated Delivery',
+  'Shipping warnings, shipping exceptions and linked follow-ups show the first delivery estimate POD Sentinel receives from Printify. It may differ from the original promise. Open the order to see individual items.',
+  'Red shows calendar days past due without confirmed delivery. Amber means due today. Green means upcoming. Estimates are optional and do not change your alert thresholds or follow-up date.'],
  ['Production and Shipping Thresholds',
+  'Settings → Monitoring has independent production and shipping limits for US, Extended Transit US Destinations and International orders. The same Normal or Holiday profile applies to every group. Save all settings to keep changes.',
+  'Alaska, Hawaii, Puerto Rico, Guam, the U.S. Virgin Islands, American Samoa and the Northern Mariana Islands use Extended Transit US. Orders without a known destination use US thresholds. Refresh to classify previously imported orders.',
   'In Settings, adjust Warning, Overdue and Severe for production. These measure time in production. If the start date is missing, check the order age estimate.',
-  'Shipping warning and Extended count days since fulfillment while delivery remains unconfirmed. Shipping Exceptions show shipping issues reported by Printify. Use the tracking link to check the latest carrier updates.'],
+  'Shipping warning and Extended count days since fulfillment while delivery remains unconfirmed. Shipping Exceptions include shipping issues and returns to sender reported by Printify. Use the tracking link to check the latest carrier updates.'],
  ['Holiday Profile',
   'In Settings, choose Normal or Holiday manually, or enable Switch to Holiday profile automatically. Select the first and last dates on the calendar and save the range. Save all settings.',
   'The range repeats every year and includes both dates. Normal resumes the next day. Reset clears the dates and turns off automatic switching.'],
  ['Follow-Up Manager',
+  'Choose Clear reminder under a due or overdue date to keep the follow-up open without further reminders. The date remains visible. Edit the follow-up and set a different date to schedule a new reminder.',
+  'In Add Manual Follow-Up, enter either the Shopify or Printify order number. An exact match in the selected store fills the other number and customer name when available, then checks Printify for an email address. You can still enter details manually.',
   'Open an order and choose Add to Follow-Up. For other customers, choose Add Manual Follow-Up in the manager. Enter notes, choose a priority and set a follow-up date for a reminder. Save the entry.',
-  'High priority comes first. Choose Edit to update an entry. Tracking links appear under the order number when available, with separate links for split shipments.',
+  'High priority comes first. Click the exclamation point beside an entry to mark it important in red. Click again to remove the mark. The change saves immediately and keeps the same priority. Choose Edit to update an entry. Open in Printify takes you to the matched order in a new tab. Tracking links appear under the order number when available, with separate links for split shipments.',
   'After contacting Printify Support, check Printify ticket submitted. It saves immediately. Adjust the date for an earlier ticket. Select Complete when finished. Follow-ups stay on the list beyond the import window until you complete them.'],
  ['Provider Analytics',
   'Use the graph to compare average production times by provider over the selected period. Small samples can make averages fluctuate.',
@@ -223,7 +233,7 @@ function aboutPage(){
  view.innerHTML=`<article class="panel about">
   <div class="about-brand">
    <img src="logo.svg" alt="" width="64" height="64">
-   <div><h2>POD Sentinel <span>Version 1.1.0</span></h2>
+   <div><h2>POD Sentinel <span>Version 1.2.0</span></h2>
    <strong>Order Monitoring for Printify</strong></div>
   </div>
   <p class="about-tagline"><em>Find problems before your customers do.</em></p>
@@ -281,7 +291,7 @@ function render(){
  const filters=page===1?'<label>Search<input id="search" type="search" placeholder="Search all orders"></label>'+input('from','Created from','date')+input('to','Through','date')+providerFilter()+
   select('status',['All',...new Set(orders.map(o=>o.status))],'Status'):''
  const actions='<div class="bar"><label><span><input type="checkbox" id="private" checked> Exclude identifying fields</span></label>'+button('csv','Export CSV')+'</div>'
- view.innerHTML=(page===11?'<p>Orders with a shipping issue reported by Printify on at least one item. Each order is counted once.</p>':page===10?'<p>Delivery remains unconfirmed at least '+c[c.profile][3]+(c.business?' business':'')+' days after fulfillment. See Shipping exceptions for issues reported by Printify. Open an order and select Track to check the carrier.</p>':'')+(filters?panel('Find orders','<p>Search all orders within your import window, including those without issues. Clear the search to show only active issues.</p>'+filters+actions):actions)+'<div id="results"></div>'
+ view.innerHTML=(page===11?'<p>Orders with a shipping issue or return to sender reported by Printify on at least one item. Each order is counted once.</p>':page===10?'<p>Delivery remains unconfirmed past the shipping warning for the order’s destination. Days count from fulfillment. See Shipping exceptions for issues reported by Printify. Open an order and select Track to check the carrier.</p>':'')+(filters?panel('Find orders','<p>Search all orders within your import window, including those without issues. Clear the search to show only active issues.</p>'+filters+actions):actions)+'<div id="results"></div>'
  if(page===1)view.oninput=()=>{offset=0;results()}
  results()
 }
@@ -300,6 +310,59 @@ function cell(o,k){
 function rowNumber(index){
  return '<td class="row-index">'+(index+1)+'</td>'
 }
+function estimateText(order,index=-1){
+ const today=day(Date.now())
+ const values=new Set()
+ order.items.forEach((item,i)=>{
+  if(index>=0&&index!==i||!item.estimate||['canceled','cancelled'].includes(item.status))return
+  const due=item.estimate
+  const dateLabel=new Date(due+'T00:00:00Z').toLocaleDateString(c.format,{timeZone:'UTC'})
+  const linked=order.ships.filter(s=>s.ids&&item.id&&s.ids.split(',').includes(String(item.id)))
+  const shipments=linked.length?linked:order.ships
+  const uncertain=!linked.length&&shipments.some(s=>s.delivered)&&shipments.some(s=>!s.delivered)
+  const closed=order.delivered||item.status==='delivered'||['canceled','cancelled'].includes(order.status)||
+   (shipments.length&&shipments.every(s=>s.delivered))
+  const days=(Date.parse(today)-Date.parse(due))/86400000
+  const style=closed||uncertain?'':days>0?'late':days===0?'today':'upcoming'
+  const note=style==='late'?' · '+days+(days===1?' day':' days')+' past due':style==='today'?' · Due today':''
+  values.add('<span class="delivery-estimate '+style+'" title="First delivery estimate received from Printify">Est. delivery '+esc(dateLabel)+note+'</span>')
+ })
+ return [...values].join('')
+}
+const estimateQueue=new Map()
+let checkingEstimates=false
+async function checkEstimates(){
+ if(checkingEstimates)return
+ checkingEstimates=true
+ try{
+  while(estimateQueue.size){
+   const [key,o]=estimateQueue.entries().next().value
+   estimateQueue.delete(key)
+   const nodes=()=>[...document.querySelectorAll('[data-estimate]')].filter(el=>el.dataset.estimate===key)
+   if(!nodes().length||!o.items.some(i=>!i.estimate))continue
+   try{
+    const result=await api('delivery-estimate',{k:key})
+    for(const [idx,item] of o.items.entries()){
+     item.estimate ||= result.estimates[String(item.id||'index:'+idx)]
+    }
+   }catch{ /* Missing estimates must never block order actions. */ }
+   for(const node of nodes())node.innerHTML=estimateText(o,Number(node.dataset.item))||'Est. delivery unavailable'
+  }
+ }finally{checkingEstimates=false}
+}
+function deliveryBlock(o,index=-1){
+ if(!o.items?.length)return ''
+ const existing=estimateText(o,index)
+ const missing=index<0?o.items.some(i=>!i.estimate):!o.items[index].estimate
+ if(missing){
+  estimateQueue.set(o.k,o)
+  queueMicrotask(checkEstimates)
+ }
+ return '<div class="estimate-block" data-estimate="'+esc(o.k)+'" data-item="'+index+'">'+(existing||'Checking delivery estimate…')+'</div>'
+}
+function shippingInfo(o){
+ return ticketBadge(o)+trackingLinks(o)+(o.shippingIssue||o.shippingWarning?deliveryBlock(o):'')
+}
 function trackingLinks(o,item=null){
  const links=o.ships.map((s,index)=>{
   if(!/^https?:\/\//i.test(s.url))return ''
@@ -316,7 +379,7 @@ function table(rows,keys,sortable=false){
   ?new Date(o.created).toLocaleDateString(c.format,{timeZone:c.zone})
   :k==='num'?orderNumbers(o):cell(o,k)
  if(!rows.length)return '<p>No matching orders.</p>'
- return '<table><thead><tr><th scope="col" class="row-index">#</th>'+keys.map(k=>'<th '+(sortable?'data-sort="'+k+'"':'')+'>'+heading(k)+(sortable&&k===sort?(dir>0?' ↑':' ↓'):'')+'</th>').join('')+'</tr></thead><tbody>'+rows.map((o,index)=>'<tr class="'+o.level+'" data-k="'+esc(o.k)+'">'+rowNumber(index+(sortable?offset:0))+keys.map(k=>'<td>'+(k==='num'&&o.level?'<b class="priority">'+o.level+'</b>':'')+'<span class="'+(k==='status'?'badge':k==='alert'?'warn':'')+'">'+(k==='alert'?esc(cell(o,k)).replaceAll('(acknowledge)',acknowledged):esc(value(o,k)))+'</span>'+(k==='num'?ticketBadge(o)+trackingLinks(o):'')+(k==='num'&&o.level?'<div class="row-reasons">'+activeReasons(o)+'</div>':'')+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
+ return '<table><thead><tr><th scope="col" class="row-index">#</th>'+keys.map(k=>'<th '+(sortable?'data-sort="'+k+'"':'')+'>'+heading(k)+(sortable&&k===sort?(dir>0?' ↑':' ↓'):'')+'</th>').join('')+'</tr></thead><tbody>'+rows.map((o,index)=>'<tr class="'+o.level+'" data-k="'+esc(o.k)+'">'+rowNumber(index+(sortable?offset:0))+keys.map(k=>'<td>'+(k==='num'&&o.level?'<b class="priority">'+o.level+'</b>':'')+'<span class="'+(k==='status'?'badge':k==='alert'?'warn':'')+'">'+(k==='alert'?esc(cell(o,k)).replaceAll('(acknowledge)',acknowledged):esc(value(o,k)))+'</span>'+(k==='num'?shippingInfo(o):'')+(k==='num'&&o.level?'<div class="row-reasons">'+activeReasons(o)+'</div>':'')+'</td>').join('')+'</tr>').join('')+'</tbody></table>'
 }
 function range(o,a,b){const d=day(o.created);return (!val(a)||d>=val(a))&&(!val(b)||d<=val(b))}
 function productionWarning(o){
@@ -439,18 +502,21 @@ function stats(rows,id='All',includeProducts=true){
  for(const o of rows){
   for(const i of o.items){
    if(!i.provider||(id!=='All'&&id!==i.provider))continue
-   if(!groups.has(i.provider))groups.set(i.provider,{count:new Set(),qty:0,d:[],back:0,shipping:[],total:[]})
+   if(!groups.has(i.provider))groups.set(i.provider,{count:new Set(),qty:0,d:[],overdue:0,back:0,shipping:[],total:[]})
    const g=groups.get(i.provider);g.count.add(o.k)
    if(i.status==='fulfilled'||i.finish)g.qty+=i.qty
    if(i.status==='in-production')g.back+=i.qty
-   if(i.duration!=null)g.d.push(i.duration)
+   if(i.duration!=null){
+    g.d.push(i.duration)
+    if(i.duration>=(o.overdueDays??c[c.profile][1]))g.overdue++
+   }
   }
   deliverySamples(o,groups,dates)
  }
  if(!groups.size)return '<p>No provider records for this selection.</p>'
  return (includeProducts?productionComparison(rows,id):'')+'<table><tr><th class="row-index">#</th>'+['Print provider','Orders','Fulfilled units','Units in Production','Production Samples','Average Production Days','Average Shipping Days','Average Total Days','Overdue %'].map(s=>'<th>'+s+'</th>').join('')+'</tr>'+[...groups].map(([id,g],index)=>{
  const d=g.d,n=d.length
- return '<tr>'+rowNumber(index)+'<td><b>'+esc(providerLabel({provider:id}))+'</b></td>'+[g.count.size,g.qty,g.back,n,mean(d),mean(g.shipping),mean(g.total),n?(100*d.filter(x=>x>=c[c.profile][1]).length/n).toFixed(1):'—'].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>'
+ return '<tr>'+rowNumber(index)+'<td><b>'+esc(providerLabel({provider:id}))+'</b></td>'+[g.count.size,g.qty,g.back,n,mean(d),mean(g.shipping),mean(g.total),n?(100*g.overdue/n).toFixed(1):'—'].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>'
  }).join('')+'</table><p>All averages use '+(c.business?'business':'calendar')+' days. Production uses completed line items. Shipping measures fulfillment to confirmed delivery and can include time awaiting pickup. Total measures order placement to confirmed delivery. Each delivered package counts once per identified provider. A dash means no eligible samples.</p>'
 }
 function productionTrend(rows,provider,from,to,colors){
@@ -520,6 +586,7 @@ function analytics(){
 function attentionReason(o,label){
  const unit=c.business?'business day':'day'
  const age=n=>n+' '+unit+(n===1?'':'s')
+ if(label==='Confirmed · Return to sender')return 'Return to sender · Printify'
  if(label==='Confirmed · Shipping issue')return 'Shipping issue · Printify'
  if(label.startsWith('Confirmed')){
   return ({
@@ -544,15 +611,27 @@ function activeReasons(o){
 function attentionTable(rows){
  if(!rows.length)return '<p>No urgent orders.</p>'
  return '<table class="attention"><thead><tr><th scope="col" class="row-index">#</th><th>Order</th><th>Issue</th><th>Status</th></tr></thead><tbody>'+rows.map((o,index)=>{
-  return '<tr class="'+o.level+'" data-k="'+esc(o.k)+'">'+rowNumber(index)+'<td><b class="priority">'+o.level+'</b>'+esc(orderNumbers(o))+ticketBadge(o)+trackingLinks(o)+'</td><td>'+activeReasons(o)+'</td><td><span class="badge">'+esc(o.status)+'</span></td></tr>'
+  return '<tr class="'+o.level+'" data-k="'+esc(o.k)+'">'+rowNumber(index)+'<td><b class="priority">'+o.level+'</b>'+esc(orderNumbers(o))+shippingInfo(o)+'</td><td>'+activeReasons(o)+'</td><td><span class="badge">'+esc(o.status)+'</span></td></tr>'
  }).join('')+'</tbody></table>'
 }
-function thresholdFields(profile){
+const destinations=[
+ ['us','US Thresholds','Contiguous United States and Washington, DC. Also used when the destination is unavailable.'],
+ ['extended_us','Extended Transit US Destinations','Alaska, Hawaii, Puerto Rico, Guam, U.S. Virgin Islands, American Samoa, Northern Mariana Islands and U.S. Minor Outlying Islands.'],
+ ['international','International Thresholds','All other countries and territories.']
+]
+function destinationFields([key,title,hint]){
+ const profiles=key==='us'?c:c[key]
+ if(!profiles)return ''
+ return '<div class="destination-group"><h3>'+title+'</h3><p>'+hint+'</p>'+
+  ['normal','holiday'].map(mode=>thresholdFields(key,mode,profiles[mode])).join('')+'</div>'
+}
+function thresholdFields(key,mode,values){
+ const profile=(key==='us'?'':key+'_')+mode
  const unit=c.business?'Business days':'Calendar days'
  const group=(title,from,labels,offset)=>
   '<fieldset><legend>'+title+'</legend><p>'+unit+' since '+from+'</p><div>'+
-  labels.map((label,i)=>input(profile+(offset+i),label,'number',c[profile][offset+i])).join('')+'</div></fieldset>'
- return '<h3>'+(profile==='normal'?'Normal':'Holiday')+' thresholds</h3><div class="thresholds">'+
+  labels.map((label,i)=>input(profile+(offset+i),label,'number',values[offset+i])).join('')+'</div></fieldset>'
+ return '<h4>'+(mode==='normal'?'Normal profile':'Holiday profile')+'</h4><div class="thresholds">'+
   group('Production','production started',['Warning','Overdue','Severe'],0)+
   group('Shipping','Printify marked the order fulfilled',['Warning','Extended'],3)+'</div>'
 }
@@ -658,21 +737,49 @@ function attentionPanel(){
  const rows=urgentOrders()
  const [warning,overdue,severe]=c[c.profile]
  const name=(c.automatic?'Automatic · ':'')+(c.profile==='holiday'?'<b>Holiday profile</b>':'Normal profile')
- const rules=' · Production warning at '+warning+', overdue at '+overdue+', severe at '+severe+(c.business?' business days':' calendar days')
+ const rules=' · US production warning at '+warning+', overdue at '+overdue+', severe at '+severe+(c.business?' business days':' calendar days')
  return panel('Immediate attention ('+rows.length+')',
   '<div class="bar"><p>'+name+esc(rules)+'</p><button data-page="8">Edit profile</button>'+button('csv','Export CSV')+'</div>'+
   '<div class="attention-list">'+attentionTable(rows)+'</div>')
+}
+function completionEstimate(rows,zone,history,now=Date.now()){
+ const dates=new Intl.DateTimeFormat('sv-SE',{timeZone:zone})
+ const cutoff=new Date(Date.parse(dates.format(now))-(history-1)*86400000).toISOString().slice(0,10)
+ const stages=['Processing','Production','Shipping'].map(label=>({label,total:0,count:0}))
+ function record(stage,start,end){
+  if(!Number.isFinite(start)||!Number.isFinite(end)||end<start||end>now||dates.format(end)<cutoff)return
+  stages[stage].total+=(end-start)/86400000
+  stages[stage].count++
+ }
+ for(const o of rows){
+  if(['canceled','cancelled'].includes(o.status))continue
+  const created=Date.parse(o.created),start=Date.parse(o.start),finish=Date.parse(o.finish)
+  record(0,created,start)
+  record(1,start,finish)
+  if(o.delivered&&o.ships.length){
+   // Measure through the last package, once per fully delivered order.
+   record(2,finish,Math.max(...o.ships.map(s=>Date.parse(s.delivered))))
+  }
+ }
+ const total=stages.reduce((sum,s)=>sum+s.total/s.count,0)
+ const breakdown=stages.map(s=>s.label+': '+(s.count?(s.total/s.count).toFixed(1)+' days ('+s.count+' orders)':'No data'))
+ return {
+  value:Number.isFinite(total)?total.toFixed(1)+' days':'—',
+  hint:['Stages completed in the past '+history+' days, including today',...breakdown,'Estimate includes weekends and uses unrounded averages.'].join('\n')
+ }
 }
 function dashboard(){
  view.oninput=null
  const count=f=>orders.filter(f).length
  const issueRate=orders.length?(100*issueCounts[1]/orders.length).toFixed(1)+'%':'—'
- const overview=[['Active orders',count(o=>o.active)],['On hold',count(o=>o.waiting)],['In production',count(o=>o.prod)],['Shipped',count(o=>o.ships.length)],['Delivered',count(o=>o.delivered)],['Orders with issues',issueRate]]
+ const estimate=completionEstimate(D.orders,c.zone,c.history)
+ const overview=[['Active orders',count(o=>o.active)],['On hold',count(o=>o.waiting)],['In production',count(o=>o.prod)],['Shipped',count(o=>o.ships.length)],['Delivered',count(o=>o.delivered)],['Estimated Completion Time',estimate.value],['Orders with issues',issueRate]]
  const metrics=[1,...issueCategories].map(id=>[pages[id],issueCounts[id],id])
  view.innerHTML=(!c.shops.length?'<div class="hero bar"><div><h2>Connect your first shop</h2>Monitor orders with read-only Printify access.</div><button class="primary" data-page="8">Open settings →</button></div>':'')+
  '<dl class="overview" aria-label="Order overview">'+overview.map(([label,n])=>'<div><dt>'+label+'</dt><dd>'+n+'</dd></div>').join('')+'</dl>'+
  '<div class="grid">'+metrics.map(([s,n,p])=>'<button class="card" data-page="'+p+'">'+s+'<strong class="'+(n===0?'zero':'')+'">'+n+'</strong></button>').join('')+'</div>'+
  attentionPanel()
+ $('.overview>div:nth-last-child(2)').title=estimate.hint
  $('.overview>div:last-child').title=issueCounts[1]+' of '+orders.length+' orders in this window currently have an issue. Each order counts once.'
 }
 function storePicker(ids,handles={...c.shopify_handles}){
@@ -727,7 +834,8 @@ function settings(){
  '<div class="token-row">'+input('token','Personal access token','password')+button('connect','Test & save token')+'</div><p>Leave blank to test the saved token. Saved in your operating system’s credential store.</p>'+
  '<div id="stores"></div>'+input('history','Import days','number',c.history)+select('interval',[0,15,30,60,120],'Sync minutes (0 manual)',c.interval))+
  panel('Monitoring',profilePicker()+
- ['normal','holiday'].map(thresholdFields).join('')+'<p>If the production start is unavailable, alerts use the order creation date. Shipping alerts start at fulfillment and do not depend on carrier scans.</p>')+
+ '<p>One Holiday date range applies to all destinations. Save all settings to apply threshold changes.</p>'+
+ destinations.map(destinationFields).join('')+'<p>If the production start is unavailable, alerts use the order creation date. Shipping alerts start at fulfillment and do not depend on carrier scans.</p>')+
  panel('Preferences',input('zone','IANA time zone','text',c.zone)+select('format',['en-US','en-GB','sv-SE'],'Date format',c.format)+input('company','Business name','text',c.company)+
   '<label class="auto-toggle"><input id="notifications" type="checkbox" role="switch" '+(c.notifications!==false?'checked':'')+'>Desktop notifications</label>'+
   '<p>Get notifications for new urgent issues and due follow-ups, even when the browser is closed.</p>'+
@@ -859,27 +967,39 @@ const followPriority=o=>'<label>Priority<select name="priority">'+options(['High
 function followDate(o,today){
  if(!o.due)return '<span class="muted">Not set</span>'
  const due=new Date(o.due+'T00:00:00Z').toLocaleDateString(c.format,{timeZone:'UTC'})
+ if(o.reminderCleared)return '<span class="muted" title="Reminder cleared">'+esc(due)+'</span>'
  const label=o.due<today?'Overdue':o.due===today?'Due today':''
- return '<b class="'+(o.due<today?'late':o.due===today?'today':'')+'">'+esc(due)+(label?'<br>'+label:'')+'</b>'
+ return '<b class="'+(o.due<today?'late':o.due===today?'today':'')+'">'+esc(due)+(label?'<br>'+label:'')+'</b>'+
+  (label?'<button data-clear-reminder title="Keep this follow-up and silence its reminder">Clear reminder</button>':'')
+}
+function printifyOrderLink(order,style='primary',label='Open in Printify'){
+ const [shopId,orderId]=order.k.split('/')
+ if(!shopId||!orderId||shopId==='manual')return ''
+ const url='https://printify.com/app/store/'+encodeURIComponent(shopId)+'/order/'+encodeURIComponent(orderId)
+ return '<a class="'+style+'" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(label)+' ↗</a>'
 }
 function followupPage(){
  view.oninput=null
  if(!D.followups){view.innerHTML=panel('Follow-Up Manager','Restart POD Sentinel to enable follow-ups.');return}
  const rows=D.followups
+ const linkedOrders=new Map(rows.map(row=>[row.k,[]]))
  const packages=new Map(rows.map(row=>[row.k,new Map()]))
  for(const order of D.orders){
   const links=packages.get(order.followup_key||order.k)
+  if(links)linkedOrders.get(order.followup_key||order.k).push(order)
   if(links)for(const shipment of order.ships||[]){
    if(shipment.url)links.set(shipment.url,shipment)
   }
  }
  const today=day(Date.now())
- const html=rows.map((o,i)=>'<tr>'+rowNumber(i)+
-  '<td>'+(o.manual?(o.shopify?shopifyLink(o,true)+'<br>':'')+'<small>Manual</small>':shopifyLink(o,true)||'Printify '+esc(o.num))+
+ const html=rows.map((o,i)=>'<tr><td class="row-index">'+(i+1)+
+  '<button class="follow-important" aria-label="Important follow-up '+(i+1)+'" aria-pressed="'+!!o.important+'" title="'+(o.important?'Remove important mark':'Mark as important')+'">!</button></td>'+
+  '<td>'+(o.shopify?shopifyLink(o,true)+'<br>':'')+(o.num?'Printify '+esc(o.num):'')+(o.manual?'<small>Manual</small>':'')+
+  linkedOrders.get(o.k).map((order,i,list)=>printifyOrderLink(order,'follow-printify','Open in Printify'+(list.length>1?' · '+(order.num||i+1):''))).join('')+
   trackingLinks({ships:[...packages.get(o.k).values()]})+followPriority(o)+'</td><td>'+esc(o.customer||'—')+'</td>'+
   '<td>'+esc(o.email||'—')+(o.email?'<br><button data-copy-email>Copy email</button>':'')+'</td>'+
   '<td><div class="follow-reason">'+esc(o.reason)+'</div>'+ticketBadge(o)+'<small class="follow-added">Added '+esc(new Date(o.added).toLocaleDateString(c.format,{timeZone:c.zone}))+'</small></td>'+
-  '<td class="follow-dates">'+followDate(o,today)+'</td>'+
+  '<td class="follow-dates">'+followDate(o,today)+linkedOrders.get(o.k).map(order=>deliveryBlock(order)).join('')+'</td>'+
   '<td><div class="follow-actions"><button data-edit-follow>Edit</button><button class="primary" data-resolve-follow>Complete</button></div></td></tr>').join('')
  view.innerHTML=panel('Outstanding follow-ups ('+rows.length+')',
   '<div class="bar"><button class="primary" id="manualFollow">+ Add Manual Follow-Up</button><button id="exportFollow" title="Includes customer names, emails and notes">Export CSV</button>'+
@@ -912,6 +1032,28 @@ function followupPage(){
  ],'customer-follow-ups.csv')
  view.querySelectorAll('.follow-table tbody tr').forEach((row,i)=>{
   const o=rows[i],copy=row.querySelector('[data-copy-email]')
+  const clear=row.querySelector('[data-clear-reminder]')
+  if(clear)clear.onclick=async()=>{
+   clear.disabled=true
+   try{
+    await api('followup',{action:'clear-reminder',k:o.k,added:o.added,due:o.due})
+    o.reminderCleared=true
+    updateDueNotice()
+    followupPage()
+   }catch(err){clear.disabled=false;error(err)}
+  }
+  const mark=row.querySelector('.follow-important')
+  mark.onclick=async()=>{
+   const important=!o.important
+   mark.disabled=true
+   try{
+    await api('followup',{action:'important',k:o.k,added:o.added,important})
+    o.important=important
+    mark.setAttribute('aria-pressed',String(important))
+    mark.title=important?'Remove important mark':'Mark as important'
+   }catch(err){error(err)}
+   finally{mark.disabled=false}
+  }
   if(copy)copy.onclick=async()=>{
    try{await navigator.clipboard.writeText(o.email);copy.textContent='Copied'}
    catch{error(new Error('Select the email address and copy it manually.'))}
@@ -930,7 +1072,7 @@ function confirmFollowup(o){
  const dialog=document.createElement('dialog')
  dialog.id='completeDialog'
  dialog.setAttribute('aria-labelledby','completeTitle')
- const name=o.manual?[o.customer,o.shopify].filter(Boolean).join(' · '):orderNumbers(o)
+ const name=o.manual?[o.customer,o.shopify||o.num].filter(Boolean).join(' · '):orderNumbers(o)
  dialog.innerHTML='<h2 id="completeTitle">Complete follow-up?</h2><strong>'+esc(name)+'</strong>'+
   '<p>This permanently removes the follow-up. Orders and alerts stay unchanged.</p>'+
   '<div role="alert"></div><div class="bar"><button autofocus>Cancel</button><button class="primary">Complete</button></div>'
@@ -1015,6 +1157,67 @@ function updateTicket(key,checked,stamp){
  if(page===1)results()
  else render()
 }
+function bindOrderLookup(dialog,form,o,status){
+ const {shopify,num,customer,email,shop}=form.elements
+ const normalize=value=>String(value??'').trim().replace(/^#+/,'').trim().toLowerCase()
+ const filled=new Set()
+ let timer,revision=0,pending=false
+ const submit=form.querySelector('[type=submit]')
+ function checking(value){
+  pending=value
+  if(!o.k)submit.disabled=value
+ }
+ function lookup(changed){
+  const request=++revision
+  clearTimeout(timer)
+  checking(false)
+  if(filled.has(changed)&&changed.value.trim()){
+   // Switching from one lookup field to the other starts a new search.
+   const other=changed===num?shopify:num
+   other.value=''
+  }
+  filled.delete(changed)
+  for(const field of filled)field.value=''
+  filled.clear()
+  status.textContent=''
+  const label=normalize(shopify.value),number=normalize(num.value)
+  if(!label&&!number)return
+  const store=shop?Number(shop.value):o.shop
+  const matches=D.orders.filter(order=>order.shop===store&&
+   (!label||normalize(order.shopify)===label)&&(!number||normalize(order.num)===number))
+  if(matches.length!==1){
+   status.textContent=matches.length?'Multiple matches. Enter the Printify number to narrow the search.':
+    'No matching imported order in this store. You can still enter details manually.'
+   return
+  }
+  const order=matches[0]
+  function fill(field,value){
+   if(!field.value.trim()&&value){field.value=value;filled.add(field)}
+  }
+  fill(shopify,order.shopify)
+  fill(num,order.num)
+  fill(customer,order.customer)
+  if(email.value.trim()){status.textContent='Order matched. Check the email before saving.';return}
+  status.textContent='Checking Printify for an email address…'
+  checking(true)
+  timer=setTimeout(async()=>{
+   try{
+    const result=await api('followup-email',{k:order.k})
+    if(request!==revision||!dialog.open)return
+    fill(email,result.email)
+    status.textContent=email.value?'From Printify. Check the address before saving.':'No email provided. You can enter it manually.'
+   }catch{
+    if(request===revision&&dialog.open)status.textContent='Email unavailable. You can enter it manually.'
+   }finally{if(request===revision)checking(false)}
+  },350)
+ }
+ for(const field of [shopify,num])field.oninput=()=>lookup(field)
+ if(shop)shop.onchange=()=>lookup(shop)
+ customer.oninput=()=>filled.delete(customer)
+ email.oninput=()=>{revision++;clearTimeout(timer);checking(false);filled.delete(email);status.textContent=''}
+ dialog.addEventListener('close',()=>clearTimeout(timer))
+ return ()=>pending
+}
 async function followupForm(source,existing){
  const o=existing||source
  const instantTicket=!!existing||!o.manual
@@ -1024,17 +1227,25 @@ async function followupForm(source,existing){
   c.shops.map(id=>'<option value="'+id+'">'+esc(D.shops.find(s=>s.id===id)?.title||id)+'</option>').join('')+'</select></label>':''
  dialog.innerHTML='<h2>'+(existing?'Edit follow-up':o.manual?'Add Manual Follow-Up':'Add to Follow-Up')+'</h2>'+
   (o.manual?'':'<p>'+esc(orderNumbers(o))+'</p>')+
-  '<form>'+storeField+'<label>Customer<input name="customer" '+(o.manual?'required ':'')+'maxlength="250" value="'+esc((existing||o).customer||'')+'"></label>'+
-  (o.manual?'<label>Shopify order number (optional)<input name="shopify" maxlength="100" placeholder="#1234" value="'+esc(o.shopify||'')+'"></label>':'')+
+  '<form>'+storeField+
+  (o.manual?'<div class="follow-numbers"><label>Shopify order number (optional)<input name="shopify" maxlength="100" placeholder="#1234" value="'+esc(o.shopify||'')+'"></label>'+
+   '<label>Printify order number (optional)<input name="num" maxlength="100" placeholder="12345678.123" value="'+esc(o.num||'')+'"></label></div>':'')+
+  '<label>Customer<input name="customer" '+(o.manual?'required ':'')+'maxlength="250" value="'+esc((existing||o).customer||'')+'"></label>'+
   '<label>Email (optional)<input name="email" type="email" maxlength="320" value="'+esc(existing?.email||'')+'"></label>'+
   '<small role="status"></small><div class="bar">'+followPriority(existing)+
   '<label>Follow-up date (optional)<input type="date" name="due" value="'+esc(existing?.due||'')+'"></label></div>'+
   '<label>Notes<textarea name="reason" required maxlength="4000" rows="4" autofocus placeholder="What needs follow-up?">'+esc(existing?.reason||'')+'</textarea></label>'+
+  '<label class="ticket-check"><input type="checkbox" name="important" '+(existing?.important?'checked':'')+'><b class="important-symbol">!</b> Mark as important</label>'+
   ticketControls(o,'name="ticket"')+
   '<small class="ticket-status" role="status">'+(instantTicket?'Ticket status saves immediately.':'Ticket status saves when you add this manual follow-up.')+'</small>'+
   '<p role="alert"></p><div class="bar"><button type="button">Cancel</button><button class="primary" type="submit">'+(existing?'Save changes':'Add follow-up')+'</button></div></form>'
  document.body.append(dialog)
  const form=dialog.querySelector('form'),email=form.elements.email,status=form.querySelector('small')
+ const checkingEmail=o.manual?bindOrderLookup(dialog,form,o,status):()=>false
+ if(o.manual&&!existing){
+  form.elements.reason.autofocus=false
+  form.elements.shopify.autofocus=true
+ }
  dialog.onclose=()=>dialog.remove()
  form.querySelector('[type=button]').onclick=()=>dialog.close()
  const ticket=form.elements.ticket,feedback=form.querySelector('.ticket-status')
@@ -1042,10 +1253,11 @@ async function followupForm(source,existing){
  form.onsubmit=async e=>{
   e.preventDefault()
   const submit=form.querySelector('[type=submit]')
-  if(submit.disabled)return
+  if(submit.disabled||checkingEmail())return
   submit.disabled=true
   try{
    const fields=Object.fromEntries(new FormData(form))
+   fields.important=form.elements.important.checked
    if(form.elements.ticket.checked&&!D.followupTickets&&!Object.hasOwn(existing||{},'ticket')){
     throw Error('Ticket status was not saved. Exit POD Sentinel with the red power button, reopen it and try again.')
    }
@@ -1079,19 +1291,18 @@ async function followupForm(source,existing){
 }
 function detail(k){
  const o=current=orders.find(o=>o.k===k)
- const [shopId,orderId]=o.k.split('/')
- const printifyUrl='https://printify.com/app/store/'+encodeURIComponent(shopId)+'/order/'+encodeURIComponent(orderId)
  modal.innerHTML='<button class="right" data-act="close">Close</button><h2>Order '+esc(orderNumbers(o))+ticketBadge(o)+'</h2>'+
  '<div class="order-actions">'+
- '<a class="primary" href="'+esc(printifyUrl)+'" target="_blank" rel="noopener noreferrer">Open in Printify ↗</a>'+
+ printifyOrderLink(o)+
  shopifyLink(o)+
  '<button class="primary" data-act="follow">'+(o.followup_key||D.followups?.some(f=>f.k===k)?'Edit Follow-Up':'+ Add to Follow-Up')+'</button></div>'+
  '<div class="printify-actions"><button data-act="copyPrintify" aria-live="polite">Copy Printify number</button>'+
  '<a href="'+printifySupportUrl+'" target="_blank" rel="noopener noreferrer">Printify Support ↗</a>'+
  ticketControls(o,'id="orderTicket"')+'</div><output id="followStatus" role="status"></output>'+
- (o.prod?'<p class="badge">'+(o.fallback?'Order age (production start unavailable)':'Days in production')+' · '+o.days+'</p>':'')+'<p>'+esc([o.customer,o.store,o.status].join(' · '))+'</p>Created '+date(o.created)+' · Production '+date(o.start)+' · Fulfilled '+date(o.finish)+
+ (o.prod?'<p class="badge">'+(o.fallback?'Order age (production start unavailable)':'Days in production')+' · '+o.days+'</p>':'')+'<p>'+esc([o.customer,o.store,o.status].join(' · '))+'</p>'+
+ '<p>Thresholds · '+(o.destination==='extended_us'?'Extended Transit US':o.destination==='international'?'International':'US')+' · '+(c.profile==='holiday'?'Holiday':'Normal')+'</p>Created '+date(o.created)+' · Production '+date(o.start)+' · Fulfilled '+date(o.finish)+
  panel('Alerts','<div id="alertControls">'+alertControls(o)+'</div><p id="alertFeedback" role="status"></p><details><summary>What do these buttons do?</summary><p>Acknowledge marks an alert as seen and keeps it visible. Snooze hides it for 24 hours. Dismiss hides it without marking it fixed. Resolve marks it handled. Restore returns it to All Issues. These changes stay in POD Sentinel.</p></details>')+
- panel('Items','<ol>'+o.items.map(i=>'<li>'+esc([i.qty+' × '+i.title,providerLabel(i),i.status==='shipment_failure'?'Shipping issue':i.status].join(' · '))+'<br>Production '+date(i.start)+' · Fulfilled '+date(i.finish)+itemBenchmark(i)+trackingLinks(o,i)+'</li>').join('')+'</ol>')+
+ panel('Items','<ol>'+o.items.map((i,index)=>'<li>'+esc([i.qty+' × '+i.title,providerLabel(i),i.status==='shipment_return_to_sender'?'Return to sender':i.status==='shipment_failure'?'Shipping issue':i.status].join(' · '))+'<br>Production '+date(i.start)+' · Fulfilled '+date(i.finish)+itemBenchmark(i)+trackingLinks(o,i)+deliveryBlock(o,index)+'</li>').join('')+'</ol>')+
  panel('Shipments',o.ships.map((s,i)=>'<p>'+esc([s.carrier,s.number].join(' '))+' · Delivered '+date(s.delivered)+' '+button('tracking-'+i,'Copy tracking')+(/^https?:\/\//i.test(s.url)?' <a target="_blank" rel="noopener noreferrer" href="'+esc(s.url)+'">Track ↗</a>':'')+'</p>').join('')||'None recorded')
  const ticket=$('#orderTicket'),feedback=$('#followStatus'),follow=modal.querySelector('[data-act="follow"]')
  bindTicket(ticket,o,feedback,follow)
@@ -1253,7 +1464,12 @@ document.onclick=async e=>{
  for(const k of ['company','format','zone'])p[k]=val(k)
  const startup=$('#windowsStartup')
  if(startup&&startup.checked!==D.windowsStartup)p.windowsStartup=startup.checked
- for(const k of ['normal','holiday'])p[k]=c[k].map((_,i)=>+val(k+i))
+ for(const [key] of destinations){
+  const prefix=key==='us'?'':key+'_'
+  if(prefix&&!c[key])continue
+  const target=prefix?(p[key]={}):p
+  for(const mode of ['normal','holiday'])target[mode]=Array.from({length:5},(_,i)=>+val(prefix+mode+i))
+ }
  await api('settings',p)
  }else await api(act,act==='connect'?{token:val('token')}:{})
  if(['delete','restore'].includes(act))$('#undoNotice')?.remove()
