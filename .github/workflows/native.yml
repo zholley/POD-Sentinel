@@ -15,8 +15,6 @@ jobs:
         include:
           - runner: windows-2022
             arch: x64
-          - runner: macos-15
-            arch: arm64
           - runner: macos-15-intel
             arch: x64
     runs-on: ${{ matrix.runner }}
@@ -48,9 +46,27 @@ jobs:
           path: |
             dist/*.pkg
             dist/*-Setup.exe
+  apple-silicon:
+    if: github.repository == 'zholley/POD-Sentinel' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Request and verify Codemagic package
+        env:
+          CM_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          CM_APP: ${{ secrets.CODEMAGIC_APP_ID }}
+        run: python3 packaging/codemagic_build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: POD-Sentinel-macOS-arm64
+          if-no-files-found: error
+          path: dist/*-macOS-arm64.pkg
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'zholley/POD-Sentinel'
-    needs: native
+    needs: [native, apple-silicon]
     runs-on: ubuntu-latest
     permissions:
       contents: write

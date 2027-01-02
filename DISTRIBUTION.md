@@ -2,7 +2,13 @@
 
 ## Publishing a new version
 
-Update the version in app.py, web/app.js, packaging/macos.py, packaging/windows.iss, and the documentation. Merge the tested changes to main. Push a matching version tag such as `v1.2.0` only when ready to publish. The Native checks workflow builds all three installers and publishes a GitHub release with versioned installer filenames and SHA-256 checksums after all jobs pass. Ordinary branch pushes and pull requests do not publish releases.
+Update the version in app.py, web/app.js, packaging/macos.py, packaging/windows.iss, and the documentation. Merge the tested changes to main. Push a matching version tag such as `v1.2.0` only when ready to publish. The Native checks workflow builds Windows and Intel Mac on GitHub, requests Apple Silicon from Codemagic for the same tag, verifies the commit and package checksum, and publishes a GitHub release with versioned installer filenames and SHA-256 checksums after all jobs pass. Ordinary branch pushes and pull requests do not publish releases.
+
+## Apple Silicon release setup
+
+Add CODEMAGIC_APP_ID and CODEMAGIC_API_TOKEN under GitHub repository Settings > Secrets and variables > Actions. Use the app ID from the Codemagic app settings URL and the token from Codemagic Account settings. Keep tokens out of the repository. Leave automatic Codemagic triggers off to avoid duplicate builds.
+
+Run Native checks manually on main for a full test without publishing. Routine branch pushes and pull requests use GitHub only. For releases, push a vX.Y.Z tag after merging the configuration and updating versions. If the Apple Silicon job fails, check the Codemagic build log and rerun failed jobs in GitHub. A rerun requests a fresh build and consumes build minutes.
 
 ## Windows 10 and 11 x64
 Choose Exit in the dashboard or tray before updating or uninstalling. Closing the browser leaves the app running. For older versions, use Ctrl+C in the console. If prompted, close the running copy and click Retry. Run the installer ending in Windows-x64-Setup.exe. Launch POD Sentinel from Start. The desktop shortcut is optional. Python and the required libraries are bundled. Windows may display an unknown publisher warning because this build is unsigned. Verify the file and source before installing.
