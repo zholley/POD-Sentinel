@@ -1,0 +1,28 @@
+workflows:
+  apple-silicon:
+    name: POD Sentinel Apple Silicon
+    instance_type: mac_mini_m2
+    max_build_duration: 20
+    scripts:
+      - name: Prepare native Python 3.12
+        script: |
+          set -eu
+          test "$(uname -m)" = arm64
+          if ! command -v python3.12 >/dev/null; then
+            brew install python@3.12
+          fi
+          python3.12 -m venv .venv
+          .venv/bin/python -c 'import platform; assert platform.machine() == "arm64"'
+          .venv/bin/python -m pip install -r requirements.txt 'pyinstaller>=6.12,<7'
+      - name: Test and package the Mac installer
+        script: |
+          set -eu
+          .venv/bin/python -m unittest -v
+          .venv/bin/python launch.py --self-test
+          .venv/bin/python packaging/build.py
+          .venv/bin/python packaging/macos.py
+          cd dist
+          shasum -a 256 POD-Sentinel-*-macOS-arm64.pkg > SHA256SUMS-arm64.txt
+    artifacts:
+      - dist/POD-Sentinel-*-macOS-arm64.pkg
+      - dist/SHA256SUMS-arm64.txt
